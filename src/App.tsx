@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { CoachProfile, CoachArchetype } from './types/coach';
+import { CoachProfile, CoachArchetype, GameDifficulty } from './types/coach';
 import { Team, TeamRecord } from './types/team';
 import { Gameplan, ScoutingReport } from './types/gameplan';
 import { DraftProspect, DraftPick } from './types/draft';
@@ -52,32 +52,44 @@ export const App: React.FC = () => {
   const [scoutingPoints, setScoutingPoints] = useState<number>(60);
 
   // Coach Profile
-  const [coach, setCoach] = useState<CoachProfile>({
-    id: 'coach_1',
-    name: 'Coach Miller',
-    archetype: 'Film Study Savant',
-    level: 1,
-    xp: 0,
-    xpToNextLevel: 500,
-    skillPoints: 2,
-    skillRating: 72,
-    skills: {
-      scout_t1: true,
-      scout_t2: true, // Started with Film Study Savant
-      prep_t1: true,
-      tact_t1: true,
-      lead_t1: true,
-    },
-    stats: {
-      gamesCoached: 0,
-      wins: 0,
-      losses: 0,
-      ties: 0,
-      playoffWins: 0,
-      championships: 0,
-      coachOfYearAwards: 0,
-      gameplanMasteryBadges: 0,
-    },
+  const [coach, setCoach] = useState<CoachProfile>(() => {
+    let savedDifficulty: GameDifficulty = 'Medium';
+    try {
+      const raw = localStorage.getItem('gs_difficulty');
+      if (raw === 'Easy' || raw === 'Medium' || raw === 'Hard') {
+        savedDifficulty = raw;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      id: 'coach_1',
+      name: 'Coach Miller',
+      archetype: 'Film Study Savant',
+      difficulty: savedDifficulty,
+      level: 1,
+      xp: 0,
+      xpToNextLevel: 500,
+      skillPoints: 2,
+      skillRating: 72,
+      skills: {
+        scout_t1: true,
+        scout_t2: true, // Started with Film Study Savant
+        prep_t1: true,
+        tact_t1: true,
+        lead_t1: true,
+      },
+      stats: {
+        gamesCoached: 0,
+        wins: 0,
+        losses: 0,
+        ties: 0,
+        playoffWins: 0,
+        championships: 0,
+        coachOfYearAwards: 0,
+        gameplanMasteryBadges: 0,
+      },
+    };
   });
 
   // Draft class & picks
@@ -114,6 +126,8 @@ export const App: React.FC = () => {
     opponentTeamId: opponentTeam.id,
     offensivePlaybookId: 'pb_kc',
     defensivePlaybookId: 'def_pb_43',
+    weeklyOffensiveFocus: MADDEN_OFFENSIVE_PLAYBOOKS[0].signaturePlays[0],
+    weeklyDefensiveFocus: MADDEN_DEFENSIVE_PLAYBOOKS[0].signaturePlays[0],
     personnelPackage: '11 Personnel (1 TE, 1 RB, 3 WR)',
     formationAlignment: 'Balanced',
     tempo: 'Balanced',
@@ -469,6 +483,8 @@ export const App: React.FC = () => {
       opponentTeamId: initialOpponentId,
       offensivePlaybookId: updatedPlaybook,
       defensivePlaybookId: 'def_pb_43',
+      weeklyOffensiveFocus: offPb.signaturePlays[0],
+      weeklyDefensiveFocus: defPb.signaturePlays[0],
       personnelPackage: updatedPersonnel,
       tempo: updatedTempo,
       activeSubStrategyRuleIds: activeSubRules,
@@ -505,6 +521,7 @@ export const App: React.FC = () => {
     name: string,
     teamId: string,
     arch: CoachArchetype,
+    difficulty: GameDifficulty,
     initialScheme: InitialSchemeChoice
   ) => {
     const freshTeams = INITIAL_TEAMS;
@@ -534,6 +551,7 @@ export const App: React.FC = () => {
       id: 'coach_new',
       name,
       archetype: arch,
+      difficulty,
       level: 1,
       xp: 0,
       xpToNextLevel: 500,
@@ -561,12 +579,21 @@ export const App: React.FC = () => {
         : week1Match.homeTeamId
       : freshTeams.find(t => t.id !== teamId)?.id || 'bal';
 
+    const installedOffPb =
+      MADDEN_OFFENSIVE_PLAYBOOKS.find(p => p.id === initialScheme.offensivePlaybookId) ||
+      MADDEN_OFFENSIVE_PLAYBOOKS[0];
+    const installedDefPb =
+      MADDEN_DEFENSIVE_PLAYBOOKS.find(p => p.id === initialScheme.defensivePlaybookId) ||
+      MADDEN_DEFENSIVE_PLAYBOOKS[0];
+
     setGameplan({
       teamId,
       week: 1,
       opponentTeamId: week1OppId,
       offensivePlaybookId: initialScheme.offensivePlaybookId,
       defensivePlaybookId: initialScheme.defensivePlaybookId,
+      weeklyOffensiveFocus: installedOffPb.signaturePlays[0],
+      weeklyDefensiveFocus: installedDefPb.signaturePlays[0],
       personnelPackage: initialScheme.personnelPackage,
       formationAlignment: initialScheme.formationAlignment,
       tempo: initialScheme.tempo,
@@ -586,6 +613,7 @@ export const App: React.FC = () => {
     try {
       localStorage.setItem('gs_career_started', 'true');
       localStorage.setItem('gs_team_id', teamId);
+      localStorage.setItem('gs_difficulty', difficulty);
     } catch {
       // ignore storage errors
     }

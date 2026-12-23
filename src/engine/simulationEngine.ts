@@ -23,7 +23,9 @@ import {
 import {
   evaluateCoverageVsOffense,
   evaluateSchemeCoherence,
+  evaluateWeeklyPlaybookFocus,
   generateOpponentGameplan,
+  getDifficultyAiExecutionBonus,
 } from './schemeMatrix';
 
 export interface SimResult {
@@ -44,9 +46,11 @@ export function simulateGame(
   const homeTeam = isUserHome ? userTeam : opponentTeam;
   const awayTeam = isUserHome ? opponentTeam : userTeam;
   const isUserOffense = (teamId: string) => teamId === userTeam.id;
+  const difficulty = coach.difficulty || 'Medium';
+  const aiExecBonus = getDifficultyAiExecutionBonus(difficulty);
 
-  // Generate a complete, adaptive symmetric gameplan for the AI opponent!
-  const oppGameplan = generateOpponentGameplan(opponentTeam, userTeam, gameplan);
+  // Generate a difficulty-scaled symmetric gameplan for the AI opponent!
+  const oppGameplan = generateOpponentGameplan(opponentTeam, userTeam, gameplan, difficulty);
 
   // Pre-evaluate internal scheme coherence (synergies & conflicts) for BOTH teams symmetrically!
   const userCoherence = evaluateSchemeCoherence(gameplan, userTeam);
@@ -321,7 +325,22 @@ export function simulateGame(
       let scorerRusher: Player | null = null;
       let playMatchupEdgeForUser = 0;
 
-      // Modest, realistic weekly counter install boost (no longer an overpowered auto-win!)
+      // Weekly Playbook Focus (sharpening signature plays ALREADY in your base playbook)
+      const userFocus = evaluateWeeklyPlaybookFocus(
+        gameplan.weeklyOffensiveFocus,
+        gameplan.weeklyDefensiveFocus,
+        { isRun, isRedZone, down, distance }
+      );
+      const offFocusRun = isUserDrive ? userFocus.offRunBonus : 0;
+      const offFocusPass = isUserDrive ? userFocus.offPassBonus : 0;
+      const offFocusPro = isUserDrive ? userFocus.offPassProBonus : 0;
+      const defFocusRush = !isUserDrive ? userFocus.defRushBonus : 0;
+      const defFocusCov = !isUserDrive ? userFocus.defCovBonus : 0;
+
+      const aiOffMod = !isUserDrive ? aiExecBonus : 0;
+      const aiDefMod = isUserDrive ? aiExecBonus : 0;
+
+      // Modest, realistic weekly specialty install wrinkle boost
       let offInstallBonus = 0;
       let defInstallBonus = 0;
       if (isUserDrive && installedOffenseCounters.length > 0 && Math.random() < 0.16) {
@@ -354,8 +373,8 @@ export function simulateGame(
           defShell: activeDefShell,
           stopTheRunPriority: defGp.stopTheRunPriority,
           heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
-          schemeOffMod: offCoherence.offRunMod + offInstallBonus,
-          schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus,
+          schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + aiOffMod,
+          schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + aiDefMod,
           fatiguePenaltyDef: defFatiguePenalty,
         });
 
@@ -424,8 +443,8 @@ export function simulateGame(
           blitzRate: defGp.defensiveBlitzRate,
           speedRushActive,
           playActionBonus: offGp.offensiveStyle === 'Play Action Heavy' && offAlignment !== 'Spread / Empty' ? 2.0 : 0,
-          schemeOffMod: offCoherence.offPassProMod + offInstallBonus * 0.3,
-          schemeDefMod: defCoherence.defPassRushMod + schemeInteraction.passRushMod + defInstallBonus * 0.6,
+          schemeOffMod: offCoherence.offPassProMod + offInstallBonus * 0.3 + offFocusPro + aiOffMod * 0.6,
+          schemeDefMod: defCoherence.defPassRushMod + schemeInteraction.passRushMod + defInstallBonus * 0.6 + defFocusRush + aiDefMod * 0.6,
           fatiguePenaltyDef: defFatiguePenalty,
         });
 
@@ -530,8 +549,8 @@ export function simulateGame(
             slotMotionActive: offRules.includes('sub_slot_motion_mismatch') && (receiverRole === 'WR2' || receiverRole === 'WR3'),
             tempoShiftAdvantage: tempoMismatchCreated,
             bracketHelpDefender: bracketActive ? defSec.fs : undefined,
-            schemeOffMod: clamp(offCoherence.offSeparationMod + offInstallBonus - overTargetedPenalty, -10, 8),
-            schemeDefMod: clamp(defCoherence.defCoverageMod + schemeInteraction.passCoverageMod + defInstallBonus, -11, 9),
+            schemeOffMod: clamp(offCoherence.offSeparationMod + offInstallBonus + offFocusPass + aiOffMod - overTargetedPenalty, -10, 9),
+            schemeDefMod: clamp(defCoherence.defCoverageMod + schemeInteraction.passCoverageMod + defInstallBonus + defFocusCov + aiDefMod, -11, 10),
             fatiguePenaltyDef: defFatiguePenalty,
           });
 

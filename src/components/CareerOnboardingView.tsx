@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Team } from '../types/team';
-import { CoachArchetype } from '../types/coach';
+import { CoachArchetype, GameDifficulty } from '../types/coach';
 import { formatHeight } from '../types/player';
 import { Gameplan } from '../types/gameplan';
 import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
@@ -21,6 +21,7 @@ import {
   Sparkles,
   BookOpen,
   DollarSign,
+  Lock,
 } from 'lucide-react';
 
 export interface InitialSchemeChoice {
@@ -41,6 +42,7 @@ interface CareerOnboardingViewProps {
     coachName: string,
     selectedTeamId: string,
     archetype: CoachArchetype,
+    difficulty: GameDifficulty,
     initialScheme: InitialSchemeChoice
   ) => void;
   onCancel?: () => void;
@@ -58,6 +60,7 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
   const [selectedTeamId, setSelectedTeamId] = useState<string>(teams[0]?.id || 'kc');
   const [coachName, setCoachName] = useState<string>('Coach Miller');
   const [archetype, setArchetype] = useState<CoachArchetype>('Film Study Savant');
+  const [difficulty, setDifficulty] = useState<GameDifficulty>('Medium');
 
   // Step 4: Initial Scheme Choices
   const [offensivePlaybookId, setOffensivePlaybookId] = useState<string>('pb_custom');
@@ -160,7 +163,7 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
 
   const handleFinish = () => {
     if (!coachName.trim()) return;
-    onCompleteOnboarding(coachName.trim(), selectedTeamId, archetype, {
+    onCompleteOnboarding(coachName.trim(), selectedTeamId, archetype, difficulty, {
       offensivePlaybookId,
       defensivePlaybookId,
       personnelPackage,
@@ -376,6 +379,61 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
                   })}
                 </div>
               </div>
+
+              {/* Game Difficulty Setting */}
+              <div className="space-y-2 pt-2 border-t border-slate-800">
+                <label className="text-xs font-extrabold text-slate-300 uppercase tracking-wider block">
+                  Coaching Difficulty & AI Intelligence
+                </label>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {([
+                    {
+                      level: 'Easy' as GameDifficulty,
+                      badge: 'Coach Assist ON',
+                      color: 'emerald',
+                      desc: 'Shows live Scheme Coherence & Conflict alerts plus 1-click threat mitigations. AI runs basic, static gameplans.',
+                    },
+                    {
+                      level: 'Medium' as GameDifficulty,
+                      badge: 'No Conflict Hints',
+                      color: 'amber',
+                      desc: 'Hides Scheme Coherence & Conflict warnings. AI optimizes personnel, philosophy, and coverage for its own roster.',
+                    },
+                    {
+                      level: 'Hard' as GameDifficulty,
+                      badge: 'Mastermind AI',
+                      color: 'rose',
+                      desc: 'No conflict hints or auto-counters. AI optimizes for its roster AND actively hunts your weakest links with elite execution.',
+                    },
+                  ]).map(d => {
+                    const isSelected = difficulty === d.level;
+                    return (
+                      <button
+                        type="button"
+                        key={d.level}
+                        onClick={() => setDifficulty(d.level)}
+                        className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer space-y-1.5 ${
+                          isSelected
+                            ? d.level === 'Easy'
+                              ? 'bg-emerald-950/50 border-emerald-400 ring-1 ring-emerald-500/40'
+                              : d.level === 'Medium'
+                                ? 'bg-amber-950/50 border-amber-400 ring-1 ring-amber-500/40'
+                                : 'bg-rose-950/50 border-rose-400 ring-1 ring-rose-500/40'
+                            : 'bg-slate-800/60 border-slate-700/60 hover:bg-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-black text-sm text-white">{d.level}</span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-black/30 text-slate-200">
+                            {d.badge}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 leading-snug">{d.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-slate-800">
@@ -518,15 +576,22 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
             <div>
               <span className="text-xs font-black uppercase tracking-widest text-blue-400">Step 4 of 4</span>
               <h2 className="text-2xl md:text-3xl font-black text-white mt-0.5">
-                Install Your Coaching System ({selectedTeam.name})
+                Install Your Season Playbooks & Coaching System ({selectedTeam.name})
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Establish your playbooks, base personnel, alignment, coverage shell, and blitz philosophy. You can still tailor your plan each week against specific opponents.
+                Choose your base offensive and defensive Madden playbooks for the full season. Each week you can sharpen existing plays via Weekly Focus and install targeted wrinkles—full playbook changes happen in the Off-Season.
               </p>
             </div>
 
-            {/* Live Scheme Coherence Check */}
-            {previewSchemeDiagnostics.length > 0 && (
+            <div className="bg-blue-950/30 border border-blue-800/50 rounded-xl p-3 text-xs text-blue-200 flex items-center gap-2">
+              <Lock className="w-4 h-4 text-blue-400 shrink-0" />
+              <span>
+                <strong>Season Commitment:</strong> Your Base Offensive and Defensive Playbooks lock for the entire regular season once launched. Pick playbooks that match the roster you reviewed in Step 3.
+              </span>
+            </div>
+
+            {/* Live Scheme Coherence Check — Visible on EASY Difficulty Only */}
+            {difficulty === 'Easy' && previewSchemeDiagnostics.length > 0 && (
               <div className="space-y-2">
                 {previewSchemeDiagnostics.map(diag => (
                   <div

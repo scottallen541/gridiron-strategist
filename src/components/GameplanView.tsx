@@ -36,6 +36,8 @@ import {
   AlertTriangle,
   ShieldAlert,
   CheckCircle2,
+  Lock,
+  Crosshair,
 } from 'lucide-react';
 
 interface GameplanViewProps {
@@ -177,10 +179,20 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
   const currentDefPb = MADDEN_DEFENSIVE_PLAYBOOKS.find(p => p.id === gameplan.defensivePlaybookId) || MADDEN_DEFENSIVE_PLAYBOOKS[0];
   const installedCount = gameplan.installedPlays.length;
 
+  const difficulty = coach.difficulty || 'Medium';
+  const isEasy = difficulty === 'Easy';
+
+  const selectedOffFocus = gameplan.weeklyOffensiveFocus && currentOffPb.signaturePlays.includes(gameplan.weeklyOffensiveFocus)
+    ? gameplan.weeklyOffensiveFocus
+    : currentOffPb.signaturePlays[0];
+  const selectedDefFocus = gameplan.weeklyDefensiveFocus && currentDefPb.signaturePlays.includes(gameplan.weeklyDefensiveFocus)
+    ? gameplan.weeklyDefensiveFocus
+    : currentDefPb.signaturePlays[0];
+
   // Live Matchup Advantage Preview, Scheme Diagnostics, and Opponent Threats
   const liveMatchups = useMemo(
-    () => previewGameplanMatchups(userTeam, opponentTeam, gameplan),
-    [userTeam, opponentTeam, gameplan]
+    () => previewGameplanMatchups(userTeam, opponentTeam, gameplan, difficulty),
+    [userTeam, opponentTeam, gameplan, difficulty]
   );
   const schemeCoherence = useMemo(
     () => evaluateSchemeCoherence(gameplan, userTeam),
@@ -193,6 +205,13 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
 
   const favorableCount = liveMatchups.filter(m => m.edge >= 2.0).length;
   const conflictCount = schemeCoherence.diagnostics.filter(d => d.severity === 'conflict').length;
+
+  const aiModeBadgeLabel =
+    difficulty === 'Easy'
+      ? 'Easy AI • Basic Static Plan'
+      : difficulty === 'Hard'
+        ? 'Hard AI • Roster + Weakness Hunter'
+        : 'Medium AI • Roster-Optimized Plan';
 
   return (
     <div className="space-y-6 pb-12">
@@ -215,7 +234,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         </div>
 
         <div className="flex items-center gap-3">
-          {conflictCount > 0 && (
+          {isEasy && conflictCount > 0 && (
             <div className="bg-rose-950/60 border border-rose-500/60 rounded-xl px-3.5 py-2 text-center">
               <div className="text-[10px] uppercase font-bold text-rose-300">Scheme Conflicts</div>
               <div className="text-xl font-black text-rose-400">{conflictCount}</div>
@@ -239,8 +258,8 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         </div>
       </div>
 
-      {/* SCHEME COHERENCE & CONFLICT DIAGNOSTICS */}
-      {schemeCoherence.diagnostics.length > 0 && (
+      {/* SCHEME COHERENCE & CONFLICT DIAGNOSTICS (Easy Difficulty Only) */}
+      {isEasy && schemeCoherence.diagnostics.length > 0 && (
         <div className="space-y-2">
           {schemeCoherence.diagnostics.map(diag => (
             <div
@@ -272,7 +291,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         </div>
       )}
 
-      {/* NEW PANEL: OPPONENT MATCHUP ADVANTAGES & HOW TO MINIMIZE THEM */}
+      {/* OPPONENT MATCHUP ADVANTAGES & HOW TO MINIMIZE THEM */}
       <div className="bg-slate-900 border border-rose-900/50 rounded-2xl p-5 shadow-lg space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -339,15 +358,21 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 </div>
 
                 {!threat.isMitigated && (
-                  <div className="pt-1">
-                    <button
-                      onClick={() => applyThreatMitigation(threat)}
-                      className="text-xs font-black bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-lg transition-all shadow cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Shield className="w-3.5 h-3.5" />
-                      <span>Apply Counter: {threat.applyLabel}</span>
-                    </button>
-                  </div>
+                  isEasy ? (
+                    <div className="pt-1">
+                      <button
+                        onClick={() => applyThreatMitigation(threat)}
+                        className="text-xs font-black bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-lg transition-all shadow cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Shield className="w-3.5 h-3.5" />
+                        <span>Apply Counter: {threat.applyLabel}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-500 italic pt-0.5">
+                      Adjust your scheme, alignment, or coverage below to counter this threat manually.
+                    </div>
+                  )
                 )}
               </div>
             ))}
@@ -367,8 +392,8 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               Reflects both teams' actual ratings, size physics, personnel eligibility, and coverage-vs-offense counters.
             </p>
           </div>
-          <span className="text-[11px] font-bold text-slate-400 bg-slate-800 border border-slate-700 px-3 py-1 rounded-lg">
-            Symmetric AI Counter-Planning Active
+          <span className="text-[11px] font-bold text-slate-300 bg-slate-800 border border-slate-700 px-3 py-1 rounded-lg">
+            {aiModeBadgeLabel}
           </span>
         </div>
 
@@ -404,58 +429,120 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         </div>
       </div>
 
-      {/* SECTION 1: MADDEN PLAYBOOK & SCHEME IDENTITY */}
+      {/* SECTION 1: SEASON-LOCKED BASE PLAYBOOKS & WEEKLY PLAYBOOK FOCUS */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
-        <div>
-          <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-blue-400" />
-            <span>Authentic Madden NFL Playbooks</span>
-          </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Choose your scheme foundation, formation tree, and signature concepts.
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-blue-400" />
+              <span>Season Base Playbooks & Weekly Playbook Focus</span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Your base playbooks are locked for the season (install a new base system during the Off-Season Hub). Each week, drill one existing play on each side of the ball to sharpen its execution, and layer new wrinkles in Weekly Specialty Installs below.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300 bg-amber-950/50 border border-amber-600/50 px-2.5 py-1 rounded-lg shrink-0">
+            <Lock className="w-3 h-3" />
+            <span>Locked For Season • Change In Off-Season</span>
+          </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Locked Offensive Base Playbook + Weekly Focus */}
           <div className="bg-slate-800/70 border border-slate-700/70 rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Offensive Playbook</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-amber-400" />
+                <span>Base Offensive Playbook</span>
+              </span>
               <span className="text-xs font-black text-blue-400 bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800">
                 {currentOffPb.coordinatorTree}
               </span>
             </div>
-            <select
-              value={gameplan.offensivePlaybookId || 'pb_kc'}
-              onChange={(e) => handleStrategyChange('offensivePlaybookId', e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-extrabold focus:outline-none focus:border-blue-500"
-            >
-              {MADDEN_OFFENSIVE_PLAYBOOKS.map(pb => (
-                <option key={pb.id} value={pb.id}>{pb.playbookName} — {pb.primaryPersonnel}</option>
-              ))}
-            </select>
-            <div className="text-xs text-slate-300 leading-relaxed bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
-              {currentOffPb.description}
+
+            <div className="bg-slate-900/90 border border-slate-700/80 rounded-xl px-3.5 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-black text-white">{currentOffPb.playbookName}</span>
+                <span className="text-[10px] font-bold text-slate-400">{currentOffPb.primaryPersonnel}</span>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed mt-1.5">
+                {currentOffPb.description}
+              </p>
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {currentOffPb.keyFormations.map(f => (
+                  <span key={f} className="text-[10px] font-semibold text-slate-300 bg-slate-800 border border-slate-700 px-2 py-0.5 rounded">
+                    {f}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-blue-950/30 border border-blue-500/40 rounded-xl p-3 space-y-1.5">
+              <label className="text-xs font-extrabold text-blue-300 flex items-center gap-1.5">
+                <Crosshair className="w-3.5 h-3.5 text-blue-400" />
+                <span>Weekly Offensive Playbook Focus (Drill Existing Play):</span>
+              </label>
+              <select
+                value={selectedOffFocus}
+                onChange={(e) => handleStrategyChange('weeklyOffensiveFocus', e.target.value)}
+                className="w-full bg-slate-900 border border-blue-700/60 rounded-lg px-3 py-2 text-xs text-white font-extrabold focus:outline-none focus:border-blue-400"
+              >
+                {currentOffPb.signaturePlays.map(playName => (
+                  <option key={playName} value={playName}>{playName}</option>
+                ))}
+              </select>
+              <p className="text-[11px] text-slate-400 leading-tight">
+                Devoting practice reps to this signature concept boosts its situational execution (+2.2 to +3.8) against {opponentTeam.abbreviation}.
+              </p>
             </div>
           </div>
 
+          {/* Locked Defensive Base Playbook + Weekly Focus */}
           <div className="bg-slate-800/70 border border-slate-700/70 rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Defensive Playbook</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-amber-400" />
+                <span>Base Defensive Playbook</span>
+              </span>
               <span className="text-xs font-black text-sky-400 bg-sky-950/60 px-2 py-0.5 rounded border border-sky-800">
                 {currentDefPb.coordinatorTree}
               </span>
             </div>
-            <select
-              value={gameplan.defensivePlaybookId || 'def_pb_43'}
-              onChange={(e) => handleStrategyChange('defensivePlaybookId', e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-extrabold focus:outline-none focus:border-blue-500"
-            >
-              {MADDEN_DEFENSIVE_PLAYBOOKS.map(pb => (
-                <option key={pb.id} value={pb.id}>{pb.playbookName}</option>
-              ))}
-            </select>
-            <div className="text-xs text-slate-300 leading-relaxed bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
-              {currentDefPb.description}
+
+            <div className="bg-slate-900/90 border border-slate-700/80 rounded-xl px-3.5 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-black text-white">{currentDefPb.playbookName}</span>
+                <span className="text-[10px] font-bold text-slate-400">{currentDefPb.primaryPersonnel}</span>
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed mt-1.5">
+                {currentDefPb.description}
+              </p>
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {currentDefPb.keyFormations.map(f => (
+                  <span key={f} className="text-[10px] font-semibold text-slate-300 bg-slate-800 border border-slate-700 px-2 py-0.5 rounded">
+                    {f}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-sky-950/30 border border-sky-500/40 rounded-xl p-3 space-y-1.5">
+              <label className="text-xs font-extrabold text-sky-300 flex items-center gap-1.5">
+                <Crosshair className="w-3.5 h-3.5 text-sky-400" />
+                <span>Weekly Defensive Playbook Focus (Drill Existing Call):</span>
+              </label>
+              <select
+                value={selectedDefFocus}
+                onChange={(e) => handleStrategyChange('weeklyDefensiveFocus', e.target.value)}
+                className="w-full bg-slate-900 border border-sky-700/60 rounded-lg px-3 py-2 text-xs text-white font-extrabold focus:outline-none focus:border-sky-400"
+              >
+                {currentDefPb.signaturePlays.map(playName => (
+                  <option key={playName} value={playName}>{playName}</option>
+                ))}
+              </select>
+              <p className="text-[11px] text-slate-400 leading-tight">
+                Repping this base defensive call sharpens pass-rush timing or coverage anticipation (+2.2 to +3.4) in key situations.
+              </p>
             </div>
           </div>
         </div>
@@ -469,7 +556,9 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
             <span>Personnel, Alignment, Tempo & Defensive Shell</span>
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Your choices interact directly: conflicting combinations (such as heavy blitzes inside zone shells or Air Raid out of 13 Personnel) carry steep execution penalties.
+            {isEasy
+              ? 'Your choices interact directly: conflicting combinations (such as heavy blitzes inside zone shells or Air Raid out of 13 Personnel) carry steep execution penalties.'
+              : 'Configure your weekly personnel, spacing, tempo, offensive philosophy, and defensive coverage shell.'}
           </p>
         </div>
 
@@ -545,10 +634,10 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
             >
               <option value="Balanced">Balanced Attack</option>
-              <option value="Power Ground">Power Ground (Beats 2-High)</option>
-              <option value="Play Action Heavy">Play Action Heavy (Beats Cover 2)</option>
-              <option value="Quick West Coast">Quick West Coast (Beats Blitzes)</option>
-              <option value="Air Raid">Air Raid (Beats Cover 3/Man)</option>
+              <option value="Power Ground">{isEasy ? 'Power Ground (Beats 2-High)' : 'Power Ground'}</option>
+              <option value="Play Action Heavy">{isEasy ? 'Play Action Heavy (Beats Cover 2)' : 'Play Action Heavy'}</option>
+              <option value="Quick West Coast">{isEasy ? 'Quick West Coast (Beats Blitzes)' : 'Quick West Coast'}</option>
+              <option value="Air Raid">{isEasy ? 'Air Raid (Beats Cover 3/Man)' : 'Air Raid'}</option>
             </select>
           </div>
 
@@ -562,11 +651,11 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               onChange={(e) => handleStrategyChange('defensivePrimaryCoverage', e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
             >
-              <option value="Cover 3 Sky">Cover 3 Sky (8-Man Box / 3-Deep)</option>
-              <option value="Cover 2 Zone">Cover 2 Zone (Kills Quick Game)</option>
-              <option value="Cover 4 Quarters">Cover 4 Quarters (Stops Deep Shots)</option>
-              <option value="Cover 1 Man">Cover 1 Man (Tight Man + Box)</option>
-              <option value="Cover 0 All-Out">Cover 0 All-Out (Zero Deep Help)</option>
+              <option value="Cover 3 Sky">{isEasy ? 'Cover 3 Sky (8-Man Box / 3-Deep)' : 'Cover 3 Sky'}</option>
+              <option value="Cover 2 Zone">{isEasy ? 'Cover 2 Zone (Kills Quick Game)' : 'Cover 2 Zone'}</option>
+              <option value="Cover 4 Quarters">{isEasy ? 'Cover 4 Quarters (Stops Deep Shots)' : 'Cover 4 Quarters'}</option>
+              <option value="Cover 1 Man">{isEasy ? 'Cover 1 Man (Tight Man + Box)' : 'Cover 1 Man'}</option>
+              <option value="Cover 0 All-Out">{isEasy ? 'Cover 0 All-Out (Zero Deep Help)' : 'Cover 0 All-Out'}</option>
             </select>
           </div>
 
@@ -577,10 +666,10 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               onChange={(e) => handleStrategyChange('defensiveBlitzRate', e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
             >
-              <option value="Conservative (15%)">Conservative (15% — 7 Drop)</option>
+              <option value="Conservative (15%)">{isEasy ? 'Conservative (15% — 7 Drop)' : 'Conservative (15%)'}</option>
               <option value="Balanced (30%)">Balanced (30%)</option>
               <option value="Aggressive (45%)">Aggressive (45%)</option>
-              <option value="House Blitz (60%)">House Blitz (60% — Man Only!)</option>
+              <option value="House Blitz (60%)">{isEasy ? 'House Blitz (60% — Man Only!)' : 'House Blitz (60%)'}</option>
             </select>
           </div>
 
@@ -831,23 +920,28 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         </div>
       </div>
 
-      {/* SECTION 4: WEEKLY INSTALL PLAYS */}
+      {/* SECTION 4: WEEKLY SPECIALTY INSTALLS */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-              <Zap className="w-4 h-4 text-amber-400 fill-amber-400" />
-              <span>Weekly Install Counter Plays</span>
-            </h3>
-            <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
-              {installedCount} of {maxSlots} Slots Used
-            </span>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+                <Zap className="w-4 h-4 text-amber-400 fill-amber-400" />
+                <span>Weekly Specialty Installs (New Wrinkles)</span>
+              </h3>
+              <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
+                {installedCount} of {maxSlots} Slots Used
+              </span>
+            </div>
+            <p className="text-xs text-slate-400 mt-1">
+              Add targeted opponent-specific concepts on top of your locked season playbook. Upgrade your Coach Skill Tree to unlock up to 5 weekly specialty slots.
+            </p>
           </div>
 
           {maxSlots < 5 && (
             <button
               onClick={onOpenSkillTree}
-              className="text-xs text-blue-400 hover:text-blue-300 font-bold flex items-center gap-1 border border-blue-500/30 bg-blue-950/40 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+              className="text-xs text-blue-400 hover:text-blue-300 font-bold flex items-center gap-1 border border-blue-500/30 bg-blue-950/40 px-3 py-1.5 rounded-lg transition-colors cursor-pointer shrink-0"
             >
               <span>+ Unlock More Install Slots in Skill Tree</span>
             </button>

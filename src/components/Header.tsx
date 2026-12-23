@@ -23,6 +23,13 @@ export const Header: React.FC<HeaderProps> = ({
   onNewCareer,
 }) => {
   const xpPercent = Math.min(100, Math.round((coach.xp / coach.xpToNextLevel) * 100));
+  const difficulty = coach.difficulty || 'Medium';
+  const diffBadgeClass =
+    difficulty === 'Easy'
+      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+      : difficulty === 'Hard'
+        ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+        : 'bg-amber-500/20 text-amber-300 border-amber-500/40';
 
   return (
     <header className="bg-slate-900 border-b border-slate-800 text-slate-100 sticky top-0 z-40 shadow-xl">
@@ -43,6 +50,12 @@ export const Header: React.FC<HeaderProps> = ({
               </h1>
               <span className="text-xs px-2 py-0.5 rounded-full font-bold bg-slate-800 border border-slate-700 text-emerald-400">
                 {userTeam.record.wins}-{userTeam.record.losses}
+              </span>
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-full font-black uppercase tracking-wider border ${diffBadgeClass}`}
+                title={`Coaching Difficulty: ${difficulty}`}
+              >
+                {difficulty}
               </span>
             </div>
             <div className="flex items-center gap-2 text-xs text-slate-400">

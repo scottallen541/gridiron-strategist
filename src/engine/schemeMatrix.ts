@@ -1,5 +1,6 @@
 import { Gameplan } from '../types/gameplan';
 import { Team } from '../types/team';
+import { GameDifficulty } from '../types/coach';
 import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
 
 export interface SchemeDiagnostic {
@@ -370,57 +371,183 @@ export function evaluateCoverageVsOffense(
   };
 }
 
+export function getDifficultyAiExecutionBonus(difficulty: GameDifficulty = 'Medium'): number {
+  if (difficulty === 'Easy') return -1.8;
+  if (difficulty === 'Hard') return 1.2;
+  return 0;
+}
+
+export interface PlaybookFocusBonus {
+  offRunBonus: number;
+  offPassBonus: number;
+  offPassProBonus: number;
+  defRushBonus: number;
+  defCovBonus: number;
+  offTriggeredName?: string;
+  defTriggeredName?: string;
+}
+
 /**
- * Generates an intelligent, symmetric Gameplan for the AI opponent based on its
- * authentic NFL playbookStyle, actual roster attributes, AND scouting adjustments
- * against the user's visible tendencies/weaknesses!
+ * Evaluates weekly practice focus on signature plays ALREADY in the team's locked base playbooks.
+ * Drilling a play increases execution sharpness in the exact situations that play targets.
  */
-export function generateOpponentGameplan(oppTeam: Team, userTeam: Team, userGameplan: Gameplan): Gameplan {
+export function evaluateWeeklyPlaybookFocus(
+  offFocus: string | undefined,
+  defFocus: string | undefined,
+  context: { isRun: boolean; isRedZone: boolean; down: number; distance: number }
+): PlaybookFocusBonus {
+  let offRunBonus = 0;
+  let offPassBonus = 0;
+  let offPassProBonus = 0;
+  let defRushBonus = 0;
+  let defCovBonus = 0;
+  let offTriggeredName: string | undefined;
+  let defTriggeredName: string | undefined;
+
+  if (offFocus) {
+    const f = offFocus.toLowerCase();
+    const isRunConcept =
+      f.includes('zone') || f.includes('power') || f.includes('sweep') || f.includes('stretch') ||
+      f.includes('option') || f.includes('bash') || f.includes('sneak') || f.includes('toss') ||
+      f.includes('cutback') || f.includes('pitch');
+    const isRedZoneConcept = f.includes('red zone') || f.includes('fade') || f.includes('corner') || f.includes('goal');
+    const isQuickOrScreen = f.includes('mesh') || f.includes('screen') || f.includes('rpo') || f.includes('drive') || f.includes('quick') || f.includes('spacing') || f.includes('choice');
+
+    if (isRunConcept && context.isRun) {
+      offRunBonus = 2.6;
+      offTriggeredName = offFocus;
+    } else if (isRedZoneConcept && context.isRedZone && !context.isRun) {
+      offPassBonus = 3.8;
+      offTriggeredName = offFocus;
+    } else if (isQuickOrScreen && !context.isRun) {
+      offPassBonus = 2.2;
+      offPassProBonus = 1.6;
+      offTriggeredName = offFocus;
+    } else if (!isRunConcept && !context.isRun) {
+      // Play-action, seam, post, deep over/cross concepts
+      offPassBonus = 2.4;
+      offTriggeredName = offFocus;
+    }
+  }
+
+  if (defFocus) {
+    const d = defFocus.toLowerCase();
+    const isBlitzConcept =
+      d.includes('blitz') || d.includes('pressure') || d.includes('rush') || d.includes('pinch') ||
+      d.includes('dog') || d.includes('creeper') || d.includes('crash');
+
+    if (isBlitzConcept) {
+      defRushBonus = context.down === 3 ? 3.2 : 2.2;
+      defTriggeredName = defFocus;
+    } else {
+      // Coverage family sharpening (Cover 3, Quarters, Tampa 2, Bracket, Robber, Palms)
+      defCovBonus = 2.4;
+      defTriggeredName = defFocus;
+    }
+  }
+
+  return {
+    offRunBonus,
+    offPassBonus,
+    offPassProBonus,
+    defRushBonus,
+    defCovBonus,
+    offTriggeredName,
+    defTriggeredName,
+  };
+}
+
+/**
+ * Generates a difficulty-scaled symmetric Gameplan for the AI opponent:
+ * - Easy: Basic, non-adaptive playbook defaults without roster or weakness optimization.
+ * - Medium: Optimizes personnel, philosophy, and coverage around its OWN roster attributes + solid adjustments.
+ * - Hard: Optimizes around BOTH its own roster AND the user's weakest links (matchup hunting + exact scheme counters).
+ */
+export function generateOpponentGameplan(
+  oppTeam: Team,
+  userTeam: Team,
+  userGameplan: Gameplan,
+  difficulty: GameDifficulty = 'Medium'
+): Gameplan {
   const offHint = oppTeam.playbookStyle.offense.toLowerCase();
   const defHint = oppTeam.playbookStyle.defense.toLowerCase();
 
-  // Determine opponent offensive identity from team style & roster
   const oppQb = oppTeam.roster.find(p => p.position === 'QB') || oppTeam.roster[0];
   const oppRb = oppTeam.roster.find(p => p.position === 'RB') || oppTeam.roster[1];
-  const oppTes = oppTeam.roster.filter(p => p.position === 'TE');
+  const oppWrs = oppTeam.roster.filter(p => p.position === 'WR').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const oppTes = oppTeam.roster.filter(p => p.position === 'TE').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const oppOl = oppTeam.roster.filter(p => ['OT', 'OG', 'C'].includes(p.position));
+  const oppCbs = oppTeam.roster.filter(p => p.position === 'CB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
 
+  const avgOppOlRbk = oppOl.reduce((s, p) => s + (p.attributes.runBlock ?? 74), 0) / Math.max(1, oppOl.length);
+  const avgOppWrRte = oppWrs.slice(0, 2).reduce((s, p) => s + (p.attributes.routeRunning ?? 76), 0) / Math.max(1, Math.min(2, oppWrs.length));
+  const avgOppTeRte = oppTes.slice(0, 2).reduce((s, p) => s + (p.attributes.routeRunning ?? 70), 0) / Math.max(1, Math.min(2, oppTes.length));
+  const avgOppCbMan = oppCbs.slice(0, 2).reduce((s, p) => s + (p.attributes.manCoverage ?? 76), 0) / Math.max(1, Math.min(2, oppCbs.length));
+
+  // === EASY DIFFICULTY: Basic, static AI coach (does not optimize for roster or counter user) ===
+  if (difficulty === 'Easy') {
+    let easyStyle: Gameplan['offensiveStyle'] = 'Balanced';
+    if (offHint.includes('power') || offHint.includes('smashmouth')) easyStyle = 'Power Ground';
+    else if (offHint.includes('air raid') || offHint.includes('spread')) easyStyle = 'Air Raid';
+
+    return {
+      teamId: oppTeam.id,
+      week: userGameplan.week,
+      opponentTeamId: userTeam.id,
+      offensivePlaybookId: 'pb_custom',
+      defensivePlaybookId: 'def_pb_43',
+      personnelPackage: '11 Personnel (1 TE, 1 RB, 3 WR)',
+      formationAlignment: 'Balanced',
+      tempo: 'Balanced',
+      activeSubStrategyRuleIds: [], // Easy AI doesn't deploy matchup sub-rules
+      skillTouches: [],
+      maxInstallSlots: 1,
+      installedPlays: [],
+      offensiveStyle: easyStyle,
+      fourthDownAggressiveness: 'Conservative',
+      redzoneFocus: 'Star Target ISO',
+      defensivePrimaryCoverage: 'Cover 3 Sky',
+      defensiveBlitzRate: 'Balanced (30%)',
+      stopTheRunPriority: false,
+      gameplanReadinessScore: 65,
+    };
+  }
+
+  // === MEDIUM & HARD: Roster-Optimized Offensive Identity ===
   let oppPersonnel: PersonnelPackage = '11 Personnel (1 TE, 1 RB, 3 WR)';
   let oppAlignment: FormationAlignment = 'Balanced';
   let oppStyle: Gameplan['offensiveStyle'] = 'Balanced';
   let oppTempo: TempoStrategy = 'Balanced';
 
-  if (offHint.includes('power') || offHint.includes('duo') || offHint.includes('smashmouth') || offHint.includes('heavy')) {
-    oppPersonnel = oppTes.length >= 2 ? '12 Personnel (2 TE, 1 RB, 2 WR)' : '21 Personnel (1 TE, 2 RB, 2 WR)';
+  // Optimize around actual roster attributes first!
+  if (avgOppOlRbk >= 84 && (oppRb.attributes.breakTackle ?? 75) >= 86) {
+    oppPersonnel = oppTes.length >= 2 && avgOppTeRte >= 78 ? '12 Personnel (2 TE, 1 RB, 2 WR)' : '21 Personnel (1 TE, 2 RB, 2 WR)';
     oppAlignment = 'Condensed / Heavy Box';
-    oppStyle = 'Power Ground';
-  } else if (offHint.includes('zone') || offHint.includes('boot') || offHint.includes('play action')) {
-    oppPersonnel = '21 Personnel (1 TE, 2 RB, 2 WR)';
+    oppStyle = (oppQb.attributes.throwAccuracy ?? 78) >= 86 ? 'Play Action Heavy' : 'Power Ground';
+  } else if (oppTes.length >= 2 && avgOppTeRte >= 82) {
+    oppPersonnel = '12 Personnel (2 TE, 1 RB, 2 WR)';
+    oppAlignment = 'Balanced';
     oppStyle = 'Play Action Heavy';
-  } else if (offHint.includes('air raid') || offHint.includes('spread') || offHint.includes('fade')) {
+  } else if (avgOppWrRte >= 86 && (oppQb.attributes.throwAccuracy ?? 78) >= 86) {
     oppPersonnel = '11 Personnel (1 TE, 1 RB, 3 WR)';
     oppAlignment = 'Spread / Empty';
     oppStyle = 'Air Raid';
-  } else if (offHint.includes('quick') || offHint.includes('timing') || offHint.includes('screen')) {
-    oppStyle = 'Quick West Coast';
-  }
-
-  // AI ADAPTIVE EXPLOITATION OF USER DEFENSIVE MISTAKES!
-  // If user plays reckless House Blitz (60%), AI smartly shifts to Quick West Coast hot routes to shred underneath!
-  if (userGameplan.defensiveBlitzRate.includes('House')) {
-    oppStyle = 'Quick West Coast';
-    oppAlignment = 'Spread / Empty';
-  } else if (userGameplan.defensivePrimaryCoverage === 'Cover 4 Quarters' && (oppRb.attributes.breakTackle ?? 75) >= 84) {
-    // Punish light 2-high box with the run
-    oppStyle = 'Power Ground';
+  } else if (offHint.includes('power') || offHint.includes('duo') || offHint.includes('smashmouth')) {
+    oppPersonnel = '21 Personnel (1 TE, 2 RB, 2 WR)';
     oppAlignment = 'Condensed / Heavy Box';
-  } else if (userGameplan.defensivePrimaryCoverage === 'Cover 0 All-Out') {
+    oppStyle = 'Power Ground';
+  } else if (offHint.includes('quick') || offHint.includes('timing')) {
     oppStyle = 'Quick West Coast';
   }
 
-  // Determine opponent defensive identity
+  // Defensive roster optimization (build coverage & rush around own secondary/front strengths!)
   let oppCov: Gameplan['defensivePrimaryCoverage'] = 'Cover 3 Sky';
   let oppBlitz: Gameplan['defensiveBlitzRate'] = 'Balanced (30%)';
   let oppStopRun = true;
+
+  const oppEdge = oppTeam.roster.filter(p => p.position === 'EDGE' || p.position === 'DT');
+  const avgOppPassRush = oppEdge.slice(0, 3).reduce((s, p) => s + (p.attributes.passRush ?? 76), 0) / Math.max(1, Math.min(3, oppEdge.length));
+  const avgOppCbZone = oppCbs.slice(0, 2).reduce((s, p) => s + (p.attributes.zoneCoverage ?? 76), 0) / Math.max(1, Math.min(2, oppCbs.length));
 
   if (defHint.includes('quarters') || defHint.includes('fangio') || defHint.includes('bracket')) {
     oppCov = 'Cover 4 Quarters';
@@ -430,42 +557,104 @@ export function generateOpponentGameplan(oppTeam: Team, userTeam: Team, userGame
     oppCov = 'Cover 2 Zone';
     oppBlitz = 'Conservative (15%)';
     oppStopRun = false;
-  } else if (defHint.includes('man') || defHint.includes('robber') || defHint.includes('press')) {
+  } else if ((defHint.includes('man') || defHint.includes('robber') || defHint.includes('press')) && avgOppCbMan >= 84) {
     oppCov = 'Cover 1 Man';
-    oppBlitz = 'Aggressive (45%)';
-  } else if (defHint.includes('blitz') || defHint.includes('pressure') || defHint.includes('pinch')) {
+    oppBlitz = avgOppPassRush >= 85 ? 'Balanced (30%)' : 'Aggressive (45%)';
+  } else if (avgOppCbMan >= 87 && avgOppCbMan > avgOppCbZone + 3) {
     oppCov = 'Cover 1 Man';
-    oppBlitz = 'Aggressive (45%)';
+    oppBlitz = 'Balanced (30%)';
+  } else if (avgOppCbZone >= 85) {
+    oppCov = 'Cover 3 Sky';
+    oppBlitz = avgOppPassRush >= 86 ? 'Conservative (15%)' : 'Balanced (30%)';
   }
 
-  // AI DEFENSIVE ADJUSTMENTS AGAINST USER'S OFFENSE!
   const userQb = userTeam.roster.find(p => p.position === 'QB') || userTeam.roster[0];
-  const userWr1 = userTeam.roster.find(p => p.position === 'WR' && p.depthChartOrder === 1) || userTeam.roster[2];
+  const userRb = userTeam.roster.find(p => p.position === 'RB') || userTeam.roster[1];
+  const userWrs = userTeam.roster.filter(p => p.position === 'WR').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const userWr1 = userWrs[0] || userTeam.roster[2];
+  const userOl = userTeam.roster.filter(p => ['OT', 'OG', 'C'].includes(p.position));
+  const userLbs = userTeam.roster.filter(p => p.position === 'LB');
+  const userCbs = userTeam.roster.filter(p => p.position === 'CB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+
+  const avgUserLbCov = userLbs.reduce((s, p) => s + (p.attributes.zoneCoverage ?? 74), 0) / Math.max(1, userLbs.length);
+  const avgUserOlPbk = userOl.reduce((s, p) => s + (p.attributes.passBlock ?? 76), 0) / Math.max(1, userOl.length);
+  const avgUserOlRbk = userOl.reduce((s, p) => s + (p.attributes.runBlock ?? 76), 0) / Math.max(1, userOl.length);
+  const avgUserWrRte = userWrs.slice(0, 2).reduce((s, p) => s + (p.attributes.routeRunning ?? 76), 0) / Math.max(1, Math.min(2, userWrs.length));
+  const avgUserCbMan = userCbs.slice(0, 2).reduce((s, p) => s + (p.attributes.manCoverage ?? 76), 0) / Math.max(1, Math.min(2, userCbs.length));
+
   const oppRules: string[] = [];
 
-  if ((userWr1.attributes.routeRunning ?? 75) >= 87 || userWr1.attributes.speed >= 94) {
+  // Medium & Hard: Scout obvious star threats on user's roster (not peeking secret weekly playsheet!)
+  if ((userWr1.attributes.routeRunning ?? 75) >= 88 || userWr1.attributes.speed >= 95) {
     oppRules.push('sub_star_wr_bracket');
   }
-  if (userQb.attributes.speed >= 86) {
+  if (userQb.attributes.speed >= 88) {
     oppRules.push('sub_qb_contain_spy');
   }
-  oppRules.push('sub_nascar_pass_rush');
-
-  // If user runs Air Raid, AI leans more toward Quarters/Cover 2 rather than getting torched
-  if (userGameplan.offensiveStyle === 'Air Raid' && oppCov === 'Cover 3 Sky') {
-    oppCov = 'Cover 4 Quarters';
-    oppBlitz = 'Conservative (15%)';
-  }
-  // If user runs Power Ground or 13/22 personnel, AI commits to stopping the run
-  if (userGameplan.offensiveStyle === 'Power Ground' || isJumboPersonnelPkg(userGameplan.personnelPackage)) {
-    oppStopRun = true;
-    if (oppCov === 'Cover 4 Quarters') oppCov = 'Cover 3 Sky';
+  if (avgOppPassRush >= 83) {
+    oppRules.push('sub_nascar_pass_rush');
   }
 
-  // Offensive sub-rules for AI
+  // Own offensive sub-rules matching AI's roster identity
   if (oppStyle === 'Power Ground') oppRules.push('sub_heavy_box_power');
   if (oppStyle === 'Air Raid' || oppStyle === 'Quick West Coast') oppRules.push('sub_slot_motion_mismatch');
-  if ((oppQb.attributes.throwAccuracy ?? 80) >= 86 && oppStyle === 'Balanced') oppRules.push('sub_rb_choice_mismatch');
+
+  // Realistic in-game hot-route adjustment ONLY against extreme all-out blitz cheese
+  if (userGameplan.defensiveBlitzRate.includes('House') || userGameplan.defensivePrimaryCoverage === 'Cover 0 All-Out') {
+    oppStyle = 'Quick West Coast';
+    oppAlignment = 'Spread / Empty';
+    oppPersonnel = '11 Personnel (1 TE, 1 RB, 3 WR)';
+  }
+
+  // === HARD DIFFICULTY: Roster-Matched Defensive Shell + Ruthless User-Roster Weakness Hunting ===
+  if (difficulty === 'Hard') {
+    // Choose coverage shell tailored to the USER'S ROSTER build (elite passing vs elite power run), never peeking playsheet
+    const userIsElitePassRoster = (userQb.attributes.throwAccuracy ?? 78) >= 87 && avgUserWrRte >= 85;
+    const userIsEliteRunRoster = avgUserOlRbk >= 84 && (userRb.attributes.breakTackle ?? 75) >= 86;
+
+    if (userIsElitePassRoster && !userIsEliteRunRoster) {
+      oppCov = avgOppCbMan >= 88 ? 'Cover 1 Man' : 'Cover 4 Quarters';
+      oppBlitz = oppCov === 'Cover 1 Man' ? 'Balanced (30%)' : 'Conservative (15%)';
+      oppStopRun = false;
+    } else if (userIsEliteRunRoster) {
+      oppCov = 'Cover 3 Sky';
+      oppBlitz = 'Balanced (30%)';
+      oppStopRun = true;
+    }
+
+    // Exploit weak user OL pass protection with NASCAR pass rush & aggressive pressure (only in Man/Cover 3)
+    if (avgUserOlPbk < 80) {
+      oppRules.push('sub_nascar_pass_rush');
+      if (oppCov === 'Cover 1 Man') oppBlitz = 'Aggressive (45%)';
+    }
+
+    // Hunt weak user LBs in coverage with RB choice routes / tempo shifts
+    if (avgUserLbCov < 80) {
+      oppRules.push('sub_rb_choice_mismatch');
+      if (oppTes.length >= 2 && avgOppTeRte >= 80) {
+        oppTempo = 'Up-Tempo (Hurry-Up)';
+        oppRules.push('sub_tempo_formation_shift');
+      }
+    }
+
+    // Hunt weak user CBs with spread spacing if AI has the WRs/QB for it
+    if (avgUserCbMan < 80 && avgOppWrRte >= 83 && (oppQb.attributes.throwAccuracy ?? 78) >= 83 && oppStyle === 'Balanced') {
+      oppStyle = 'Air Raid';
+      oppAlignment = 'Spread / Empty';
+    }
+
+    // Hunt height advantage with tall WR1 vs shorter CB1
+    const oppWr1 = oppWrs[0];
+    const userCb1 = userCbs[0];
+    if (oppWr1 && userCb1 && (oppWr1.heightInches - userCb1.heightInches >= 2)) {
+      oppRules.push('sub_boundary_size_iso');
+    }
+
+    // Spy mobile QBs >= 84 SPD on Hard
+    if (userQb.attributes.speed >= 84 && !oppRules.includes('sub_qb_contain_spy')) {
+      oppRules.push('sub_qb_contain_spy');
+    }
+  }
 
   return {
     teamId: oppTeam.id,
@@ -476,9 +665,9 @@ export function generateOpponentGameplan(oppTeam: Team, userTeam: Team, userGame
     personnelPackage: oppPersonnel,
     formationAlignment: oppAlignment,
     tempo: oppTempo,
-    activeSubStrategyRuleIds: oppRules,
+    activeSubStrategyRuleIds: Array.from(new Set(oppRules)),
     skillTouches: [],
-    maxInstallSlots: 2,
+    maxInstallSlots: difficulty === 'Hard' ? 3 : 2,
     installedPlays: [],
     offensiveStyle: oppStyle,
     fourthDownAggressiveness: 'Analytics',
@@ -486,6 +675,6 @@ export function generateOpponentGameplan(oppTeam: Team, userTeam: Team, userGame
     defensivePrimaryCoverage: oppCov,
     defensiveBlitzRate: oppBlitz,
     stopTheRunPriority: oppStopRun,
-    gameplanReadinessScore: 80,
+    gameplanReadinessScore: difficulty === 'Hard' ? 88 : 78,
   };
 }

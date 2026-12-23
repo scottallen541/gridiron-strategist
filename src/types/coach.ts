@@ -19,10 +19,13 @@ export interface CoachSkillNode {
   unlocked: boolean;
 }
 
+export type GameDifficulty = 'Easy' | 'Medium' | 'Hard';
+
 export interface CoachProfile {
   id: string;
   name: string;
   archetype: CoachArchetype;
+  difficulty?: GameDifficulty;
   level: number;
   xp: number;
   xpToNextLevel: number;

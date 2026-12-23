@@ -119,9 +119,11 @@ export interface Gameplan {
   week: number;
   opponentTeamId: string;
   
-  // Playbooks & Identity
+  // Playbooks & Identity (Base playbooks locked for the season; changed in Off-Season Hub)
   offensivePlaybookId: string;
   defensivePlaybookId: string;
+  weeklyOffensiveFocus?: string; // Signature play/concept from installed offensive playbook to sharpen this week
+  weeklyDefensiveFocus?: string; // Signature play/concept from installed defensive playbook to sharpen this week
   personnelPackage: PersonnelPackage;
   formationAlignment?: import('./strategy').FormationAlignment;
   tempo: TempoStrategy;

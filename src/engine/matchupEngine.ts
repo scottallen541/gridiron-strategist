@@ -1,6 +1,7 @@
 import { Player, formatHeight } from '../types/player';
 import { Team } from '../types/team';
 import { Gameplan } from '../types/gameplan';
+import { GameDifficulty } from '../types/coach';
 import { FormationAlignment, PersonnelPackage } from '../types/strategy';
 import {
   evaluateCoverageVsOffense,
@@ -522,11 +523,12 @@ function getVerdict(edge: number): MatchupBreakdown['verdict'] {
 export function previewGameplanMatchups(
   userTeam: Team,
   oppTeam: Team,
-  gameplan: Gameplan
+  gameplan: Gameplan,
+  difficulty: GameDifficulty = 'Medium'
 ): MatchupBreakdown[] {
   const userSkill = getSkillPlayers(userTeam);
   const oppSkill = getSkillPlayers(oppTeam);
-  const oppGp = generateOpponentGameplan(oppTeam, userTeam, gameplan);
+  const oppGp = generateOpponentGameplan(oppTeam, userTeam, gameplan, difficulty);
 
   const userCoherence = evaluateSchemeCoherence(gameplan, userTeam);
   const oppCoherence = evaluateSchemeCoherence(oppGp, oppTeam);
@@ -700,7 +702,7 @@ export function previewGameplanMatchups(
       defScore: oppWr1Match.offScore,
       edge: ourCovEdge,
       verdict: getVerdict(ourCovEdge),
-      detail: `${oppOffVsUserDef.summary}${userCoherence.defCoverageMod < -4 ? ' (⚠️ Blitz-Zone Conflict!)' : ''}`,
+      detail: `${oppOffVsUserDef.summary}${difficulty === 'Easy' && userCoherence.defCoverageMod < -4 ? ' (⚠️ Blitz-Zone Conflict!)' : ''}`,
     },
   ];
 }
