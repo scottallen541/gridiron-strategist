@@ -25,18 +25,30 @@ import { TradeView } from './components/TradeView';
 import { DraftView } from './components/DraftView';
 import { StandingsView } from './components/StandingsView';
 import { CoachTreeView } from './components/CoachTreeView';
-import { NewGameModal } from './components/NewGameModal';
+import { CareerOnboardingView, InitialSchemeChoice } from './components/CareerOnboardingView';
 import { OffseasonHubView } from './components/OffseasonHubView';
 import { PersonnelPackage, TempoStrategy } from './types/strategy';
 import confetti from 'canvas-confetti';
 
 export const App: React.FC = () => {
-  // Load saved state or default
+  const [careerStarted, setCareerStarted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('gs_career_started') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [allTeams, setAllTeams] = useState<Team[]>(INITIAL_TEAMS);
-  const [userTeamId, setUserTeamId] = useState<string>('kc');
+  const [userTeamId, setUserTeamId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('gs_team_id') || 'kc';
+    } catch {
+      return 'kc';
+    }
+  });
   const [currentWeek, setCurrentWeek] = useState<number>(1);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
-  const [showNewGameModal, setShowNewGameModal] = useState<boolean>(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [scoutingPoints, setScoutingPoints] = useState<number>(60);
 
   // Coach Profile
@@ -167,23 +179,15 @@ export const App: React.FC = () => {
     setCurrentWeek(nextWeek);
     setScoutingPoints(prev => prev + 45); // Weekly scouting budget
 
-    // Reset gameplan for new week while keeping installed Madden playbook and personnel package
+    // Advance gameplan to next week while preserving user's installed scheme & settings
     setGameplan(prev => ({
       ...prev,
       teamId: userTeam.id,
       week: nextWeek,
       opponentTeamId: opponentTeam.id,
-      skillTouches: [],
       maxInstallSlots: coach.skills['prep_t2'] ? 2 : 1,
       installedPlays: [],
-      offensiveStyle: 'Balanced',
-      tempo: prev.tempo || 'Balanced',
-      fourthDownAggressiveness: 'Analytics',
-      redzoneFocus: 'Star Target ISO',
-      defensivePrimaryCoverage: 'Cover 3 Sky',
-      defensiveBlitzRate: 'Balanced (30%)',
-      stopTheRunPriority: true,
-      gameplanReadinessScore: 65,
+      gameplanReadinessScore: 70,
     }));
 
     setActiveTab('dashboard');
@@ -496,11 +500,24 @@ export const App: React.FC = () => {
     setActiveTab('dashboard');
   };
 
-  // New Career setup
-  const handleStartCareer = (name: string, teamId: string, arch: CoachArchetype) => {
+  // New Career setup from 4-step onboarding flow
+  const handleStartCareer = (
+    name: string,
+    teamId: string,
+    arch: CoachArchetype,
+    initialScheme: InitialSchemeChoice
+  ) => {
+    const freshTeams = INITIAL_TEAMS;
+    const freshSchedule = generateLeagueSchedule(freshTeams);
+    setAllTeams(freshTeams);
+    setSchedule(freshSchedule);
     setUserTeamId(teamId);
     setCurrentWeek(1);
-    
+    setSeasonYear(2026);
+    setProspects(generateDraftClass());
+    setAllPicks(generateInitialDraftPicks(freshTeams.map(t => t.id)));
+    setScoutingPoints(60);
+
     const initialSkills: Record<string, boolean> = {
       scout_t1: true,
       prep_t1: true,
@@ -535,9 +552,59 @@ export const App: React.FC = () => {
       },
     });
 
-    setShowNewGameModal(false);
+    const week1Match = freshSchedule.find(
+      g => g.week === 1 && (g.homeTeamId === teamId || g.awayTeamId === teamId)
+    );
+    const week1OppId = week1Match
+      ? week1Match.homeTeamId === teamId
+        ? week1Match.awayTeamId
+        : week1Match.homeTeamId
+      : freshTeams.find(t => t.id !== teamId)?.id || 'bal';
+
+    setGameplan({
+      teamId,
+      week: 1,
+      opponentTeamId: week1OppId,
+      offensivePlaybookId: initialScheme.offensivePlaybookId,
+      defensivePlaybookId: initialScheme.defensivePlaybookId,
+      personnelPackage: initialScheme.personnelPackage,
+      formationAlignment: initialScheme.formationAlignment,
+      tempo: initialScheme.tempo,
+      activeSubStrategyRuleIds: ['sub_nascar_pass_rush', 'sub_star_wr_bracket'],
+      skillTouches: [],
+      maxInstallSlots: arch === 'Offensive Architect' ? 2 : 1,
+      installedPlays: [],
+      offensiveStyle: initialScheme.offensiveStyle,
+      fourthDownAggressiveness: 'Analytics',
+      redzoneFocus: 'Star Target ISO',
+      defensivePrimaryCoverage: initialScheme.defensivePrimaryCoverage,
+      defensiveBlitzRate: initialScheme.defensiveBlitzRate,
+      stopTheRunPriority: initialScheme.stopTheRunPriority,
+      gameplanReadinessScore: 75,
+    });
+
+    try {
+      localStorage.setItem('gs_career_started', 'true');
+      localStorage.setItem('gs_team_id', teamId);
+    } catch {
+      // ignore storage errors
+    }
+
+    setCareerStarted(true);
+    setShowOnboarding(false);
     setActiveTab('dashboard');
   };
+
+  if (!careerStarted || showOnboarding) {
+    return (
+      <CareerOnboardingView
+        teams={INITIAL_TEAMS}
+        onCompleteOnboarding={handleStartCareer}
+        onCancel={careerStarted ? () => setShowOnboarding(false) : undefined}
+        showCancel={careerStarted}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
@@ -550,7 +617,7 @@ export const App: React.FC = () => {
         seasonYear={seasonYear}
         opponentTeam={opponentTeam}
         onOpenSkillTree={() => setActiveTab('coachTree')}
-        onNewCareer={() => setShowNewGameModal(true)}
+        onNewCareer={() => setShowOnboarding(true)}
       />
 
       {/* Main Navigation Bar */}
@@ -701,16 +768,6 @@ export const App: React.FC = () => {
         )}
 
       </main>
-
-      {/* New Game Career Modal */}
-      {showNewGameModal && (
-        <NewGameModal
-          teams={allTeams}
-          onStartCareer={handleStartCareer}
-          onCancel={() => setShowNewGameModal(false)}
-          showCancel={true}
-        />
-      )}
 
     </div>
   );

@@ -377,30 +377,72 @@ function buildEaglesRoster(): Player[] {
   ];
 }
 
-// Generic roster builder for other franchises
-function buildStandardRoster(teamId: string, city: string, name: string, ovr: number): Player[] {
+// Real NFL star anchors for franchises built via standard roster template
+const TEAM_STAR_OVERRIDES: Record<string, {
+  qb?: [string, number];
+  rb1?: [string, number];
+  wr1?: [string, number];
+  wr2?: [string, number];
+  te1?: [string, number];
+  ot1?: [string, number];
+  edge1?: [string, number];
+  dt1?: [string, number];
+  lb1?: [string, number];
+  cb1?: [string, number];
+}> = {
+  lac: { qb: ['Justin Herbert', 91], wr1: ['Ladd McConkey', 86], ot1: ['Joe Alt', 88], edge1: ['Khalil Mack', 89], cb1: ['Asante Samuel Jr.', 83] },
+  den: { qb: ['Bo Nix', 82], wr1: ['Courtland Sutton', 85], edge1: ['Nik Bonitto', 88], cb1: ['Patrick Surtain II', 97] },
+  lv: { te1: ['Brock Bowers', 92], wr1: ['Jakobi Meyers', 83], edge1: ['Maxx Crosby', 96], dt1: ['Christian Wilkins', 88] },
+  cin: { qb: ['Joe Burrow', 95], wr1: ['Ja\'Marr Chase', 97], wr2: ['Tee Higgins', 89], edge1: ['Trey Hendrickson', 94] },
+  pit: { rb1: ['Najee Harris', 84], wr1: ['George Pickens', 87], edge1: ['T.J. Watt', 97], dt1: ['Cameron Heyward', 90], cb1: ['Joey Porter Jr.', 86] },
+  cle: { rb1: ['Nick Chubb', 88], wr1: ['Jerry Jeudy', 84], te1: ['David Njoku', 87], edge1: ['Myles Garrett', 98], cb1: ['Denzel Ward', 91] },
+  buf: { qb: ['Josh Allen', 97], rb1: ['James Cook', 87], wr1: ['Khalil Shakir', 85], te1: ['Dalton Kincaid', 86], ot1: ['Dion Dawkins', 89], lb1: ['Matt Milano', 88] },
+  mia: { qb: ['Tua Tagovailoa', 86], rb1: ['De\'Von Achane', 89], wr1: ['Tyreek Hill', 96], wr2: ['Jaylen Waddle', 89], cb1: ['Jalen Ramsey', 92] },
+  nyj: { rb1: ['Breece Hall', 90], wr1: ['Garrett Wilson', 91], dt1: ['Quinnen Williams', 93], cb1: ['Sauce Gardner', 96] },
+  hou: { qb: ['C.J. Stroud', 90], rb1: ['Joe Mixon', 87], wr1: ['Nico Collins', 92], edge1: ['Will Anderson Jr.', 91], cb1: ['Derek Stingley Jr.', 93] },
+  phi: { qb: ['Jalen Hurts', 90], rb1: ['Saquon Barkley', 96], wr1: ['A.J. Brown', 95], wr2: ['DeVonta Smith', 90], te1: ['Dallas Goedert', 88], ot1: ['Lane Johnson', 95], dt1: ['Jalen Carter', 92] },
+  dal: { qb: ['Dak Prescott', 88], wr1: ['CeeDee Lamb', 96], edge1: ['Micah Parsons', 97], cb1: ['DaRon Bland', 88] },
+  min: { rb1: ['Aaron Jones', 86], wr1: ['Justin Jefferson', 99], wr2: ['Jordan Addison', 86], te1: ['T.J. Hockenson', 89], ot1: ['Christian Darrisaw', 92], edge1: ['Jonathan Greenard', 89] },
+  gb: { qb: ['Jordan Love', 88], rb1: ['Josh Jacobs', 90], wr1: ['Jayden Reed', 86], te1: ['Tucker Kraft', 85], edge1: ['Rashan Gary', 88], cb1: ['Jaire Alexander', 90] },
+  tb: { qb: ['Baker Mayfield', 87], wr1: ['Mike Evans', 93], wr2: ['Chris Godwin', 88], ot1: ['Tristan Wirfs', 96], dt1: ['Vita Vea', 91] },
+  atl: { rb1: ['Bijan Robinson', 92], wr1: ['Drake London', 89], te1: ['Kyle Pitts', 84], cb1: ['A.J. Terrell', 89] },
+  sea: { rb1: ['Kenneth Walker III', 88], wr1: ['DK Metcalf', 90], wr2: ['Jaxon Smith-Njigba', 88], cb1: ['Devon Witherspoon', 91] },
+  lar: { qb: ['Matthew Stafford', 89], rb1: ['Kyren Williams', 88], wr1: ['Puka Nacua', 93], wr2: ['Cooper Kupp', 87], edge1: ['Jared Verse', 89] },
+};
+
+// Complete positional roster builder for NFL franchises
+function buildStandardRoster(teamId: string, city: string, _name: string, ovr: number): Player[] {
   const colleges = ['Ohio State', 'Alabama', 'Georgia', 'LSU', 'Michigan', 'Texas', 'Oregon', 'Notre Dame', 'Penn State', 'Clemson'];
-  const getCol = () => colleges[Math.floor(Math.random() * colleges.length)];
-  
+  const getCol = (i: number) => colleges[(hashSeed(teamId) + i) % colleges.length];
+  const s = TEAM_STAR_OVERRIDES[teamId] || {};
+
   return [
-    createPlayer(`${teamId}_qb1`, `${city} Franchise QB`, 'QB', 26, ovr + 2, ovr + 4, 35.0, 4, 1, getCol()),
-    createPlayer(`${teamId}_rb1`, `${city} Star RB`, 'RB', 25, ovr, ovr + 2, 8.0, 3, 1, getCol()),
-    createPlayer(`${teamId}_rb2`, `${city} Change-of-Pace RB`, 'RB', 24, ovr - 6, ovr - 2, 2.5, 2, 2, getCol()),
-    createPlayer(`${teamId}_wr1`, `${city} Alpha WR`, 'WR', 25, ovr + 3, ovr + 5, 22.0, 4, 1, getCol()),
-    createPlayer(`${teamId}_wr2`, `${city} Speed WR`, 'WR', 24, ovr - 2, ovr + 1, 8.5, 3, 2, getCol()),
-    createPlayer(`${teamId}_wr3`, `${city} Slot WR`, 'WR', 26, ovr - 5, ovr - 3, 4.0, 2, 3, getCol()),
-    createPlayer(`${teamId}_te1`, `${city} Starting TE`, 'TE', 27, ovr - 1, ovr + 1, 9.0, 3, 1, getCol()),
-    createPlayer(`${teamId}_ot1`, `${city} Left Tackle`, 'OT', 27, ovr + 1, ovr + 3, 16.0, 4, 1, getCol()),
-    createPlayer(`${teamId}_c1`, `${city} Center`, 'C', 26, ovr - 2, ovr, 8.0, 3, 1, getCol()),
-    createPlayer(`${teamId}_edge1`, `${city} Pass Rusher`, 'EDGE', 25, ovr + 2, ovr + 5, 18.0, 4, 1, getCol()),
-    createPlayer(`${teamId}_dt1`, `${city} Nose Tackle`, 'DT', 28, ovr - 1, ovr, 11.0, 2, 1, getCol()),
-    createPlayer(`${teamId}_lb1`, `${city} Middle Linebacker`, 'LB', 26, ovr, ovr + 2, 10.0, 3, 1, getCol()),
-    createPlayer(`${teamId}_cb1`, `${city} Shutdown CB`, 'CB', 25, ovr + 2, ovr + 5, 15.0, 4, 1, getCol()),
-    createPlayer(`${teamId}_cb2`, `${city} Boundary CB`, 'CB', 26, ovr - 3, ovr - 1, 6.0, 2, 2, getCol()),
-    createPlayer(`${teamId}_fs1`, `${city} Free Safety`, 'FS', 26, ovr - 2, ovr, 7.5, 3, 1, getCol()),
-    createPlayer(`${teamId}_ss1`, `${city} Strong Safety`, 'SS', 27, ovr - 1, ovr + 1, 8.0, 3, 1, getCol()),
-    createPlayer(`${teamId}_k1`, `${city} Place Kicker`, 'K', 28, 83, 85, 4.0, 2, 1, getCol()),
-    createPlayer(`${teamId}_p1`, `${city} Punter`, 'P', 27, 82, 84, 2.5, 2, 1, getCol()),
+    createPlayer(`${teamId}_qb1`, s.qb?.[0] || `${city} Starting QB`, 'QB', 26, s.qb?.[1] ?? ovr + 2, (s.qb?.[1] ?? ovr + 2) + 2, 35.0, 4, 1, getCol(1)),
+    createPlayer(`${teamId}_rb1`, s.rb1?.[0] || `${city} Lead RB`, 'RB', 25, s.rb1?.[1] ?? ovr + 1, (s.rb1?.[1] ?? ovr + 1) + 2, 8.5, 3, 1, getCol(2)),
+    createPlayer(`${teamId}_rb2`, `${city} Change-of-Pace RB`, 'RB', 24, ovr - 5, ovr - 1, 2.5, 2, 2, getCol(3)),
+    createPlayer(`${teamId}_wr1`, s.wr1?.[0] || `${city} Alpha WR`, 'WR', 25, s.wr1?.[1] ?? ovr + 3, (s.wr1?.[1] ?? ovr + 3) + 2, 22.0, 4, 1, getCol(4)),
+    createPlayer(`${teamId}_wr2`, s.wr2?.[0] || `${city} Boundary WR2`, 'WR', 25, s.wr2?.[1] ?? ovr - 1, (s.wr2?.[1] ?? ovr - 1) + 2, 10.5, 3, 2, getCol(5)),
+    createPlayer(`${teamId}_wr3`, `${city} Slot WR`, 'WR', 26, ovr - 4, ovr - 2, 4.5, 2, 3, getCol(6)),
+    createPlayer(`${teamId}_te1`, s.te1?.[0] || `${city} Starting TE`, 'TE', 26, s.te1?.[1] ?? ovr, (s.te1?.[1] ?? ovr) + 2, 9.5, 3, 1, getCol(7)),
+    createPlayer(`${teamId}_te2`, `${city} Blocking TE2`, 'TE', 27, ovr - 7, ovr - 5, 2.5, 2, 2, getCol(8)),
+    createPlayer(`${teamId}_ot1`, s.ot1?.[0] || `${city} Left Tackle`, 'OT', 27, s.ot1?.[1] ?? ovr + 2, (s.ot1?.[1] ?? ovr + 2) + 2, 17.5, 4, 1, getCol(9)),
+    createPlayer(`${teamId}_og1`, `${city} Left Guard`, 'OG', 27, ovr - 1, ovr + 1, 9.0, 3, 1, getCol(10)),
+    createPlayer(`${teamId}_c1`, `${city} Center`, 'C', 26, ovr, ovr + 2, 10.0, 3, 1, getCol(11)),
+    createPlayer(`${teamId}_og2`, `${city} Right Guard`, 'OG', 26, ovr - 2, ovr, 8.0, 3, 1, getCol(12)),
+    createPlayer(`${teamId}_ot2`, `${city} Right Tackle`, 'OT', 25, ovr - 1, ovr + 2, 12.0, 3, 2, getCol(13)),
+    createPlayer(`${teamId}_edge1`, s.edge1?.[0] || `${city} Edge Rusher`, 'EDGE', 26, s.edge1?.[1] ?? ovr + 3, (s.edge1?.[1] ?? ovr + 3) + 2, 21.0, 4, 1, getCol(14)),
+    createPlayer(`${teamId}_edge2`, `${city} Secondary Edge`, 'EDGE', 25, ovr - 3, ovr, 8.0, 3, 2, getCol(15)),
+    createPlayer(`${teamId}_dt1`, s.dt1?.[0] || `${city} Interior DT`, 'DT', 27, s.dt1?.[1] ?? ovr + 1, (s.dt1?.[1] ?? ovr + 1) + 1, 13.0, 3, 1, getCol(16)),
+    createPlayer(`${teamId}_dt2`, `${city} Nose Tackle`, 'DT', 28, ovr - 4, ovr - 3, 6.0, 2, 2, getCol(17)),
+    createPlayer(`${teamId}_lb1`, s.lb1?.[0] || `${city} Mike Linebacker`, 'LB', 26, s.lb1?.[1] ?? ovr + 1, (s.lb1?.[1] ?? ovr + 1) + 2, 11.0, 3, 1, getCol(18)),
+    createPlayer(`${teamId}_lb2`, `${city} Will Linebacker`, 'LB', 25, ovr - 3, ovr, 5.5, 2, 2, getCol(19)),
+    createPlayer(`${teamId}_cb1`, s.cb1?.[0] || `${city} Shutdown CB`, 'CB', 25, s.cb1?.[1] ?? ovr + 2, (s.cb1?.[1] ?? ovr + 2) + 2, 16.0, 4, 1, getCol(20)),
+    createPlayer(`${teamId}_cb2`, `${city} Boundary CB2`, 'CB', 26, ovr - 2, ovr, 7.5, 2, 2, getCol(21)),
+    createPlayer(`${teamId}_cb3`, `${city} Nickel CB`, 'CB', 25, ovr - 4, ovr - 1, 4.5, 2, 3, getCol(22)),
+    createPlayer(`${teamId}_fs1`, `${city} Free Safety`, 'FS', 26, ovr - 1, ovr + 1, 9.0, 3, 1, getCol(23)),
+    createPlayer(`${teamId}_ss1`, `${city} Strong Safety`, 'SS', 27, ovr - 1, ovr + 1, 8.5, 3, 1, getCol(24)),
+    createPlayer(`${teamId}_k1`, `${city} Place Kicker`, 'K', 28, 84, 85, 4.0, 2, 1, getCol(25)),
+    createPlayer(`${teamId}_p1`, `${city} Punter`, 'P', 27, 82, 84, 2.5, 2, 1, getCol(26)),
   ];
 }
 

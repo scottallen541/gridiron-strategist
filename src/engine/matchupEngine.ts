@@ -2,8 +2,14 @@ import { Player, formatHeight } from '../types/player';
 import { Team } from '../types/team';
 import { Gameplan } from '../types/gameplan';
 import { FormationAlignment, PersonnelPackage } from '../types/strategy';
+import {
+  evaluateCoverageVsOffense,
+  evaluateSchemeCoherence,
+  generateOpponentGameplan,
+} from './schemeMatrix';
 
 export type DefensiveShell = 'Base (4-3/3-4)' | 'Nickel (5 DB)' | 'Dime (6 DB)';
+export type ReceiverRole = 'WR1' | 'WR2' | 'WR3' | 'TE1' | 'TE2' | 'TE3' | 'RB';
 
 export interface MatchupBreakdown {
   id: string;
@@ -13,9 +19,30 @@ export interface MatchupBreakdown {
   defLabel: string;
   offScore: number;
   defScore: number;
-  edge: number; // positive favors user, negative favors opponent (in raw matchup terms: positive favors offense)
+  edge: number;
   verdict: 'Strong Edge' | 'Favorable' | 'Even' | 'Unfavorable' | 'Mismatch Risk';
   detail: string;
+}
+
+export interface OpponentThreat {
+  id: string;
+  severity: 'Critical' | 'High' | 'Moderate';
+  side: 'Opp Offense vs Our Defense' | 'Opp Defense vs Our Offense';
+  title: string;
+  oppWeaponLabel: string;
+  ourVulnerabilityLabel: string;
+  rawThreatEdge: number;       // How much advantage opponent has before mitigation (positive = bad for us!)
+  currentThreatEdge: number;   // Remaining advantage AFTER your current gameplan mitigations
+  isMitigated: boolean;
+  mitigationAdvice: string;
+  applyLabel: string;
+  applyPatch: Partial<Gameplan> & { enableRuleId?: string };
+}
+
+export interface RosterAuditSummary {
+  strengths: { unit: string; summary: string; keyPlayers: string }[];
+  weaknesses: { unit: string; summary: string; keyPlayers: string }[];
+  recommendedPhilosophy: string;
 }
 
 export function clamp(val: number, min: number, max: number): number {
@@ -24,7 +51,7 @@ export function clamp(val: number, min: number, max: number): number {
 
 /**
  * Subtle height + weight catch-radius edge on contested throws / red zone.
- * Intentionally capped at +/-4.5 so route running, speed, and coverage remain dominant.
+ * Capped at +/-4.5 so route running, speed, and coverage remain dominant.
  */
 export function getContestedCatchSizeEdge(off: Player, def: Player): number {
   const offH = off.heightInches || 73;
@@ -39,7 +66,7 @@ export function getContestedCatchSizeEdge(off: Player, def: Player): number {
 
 /**
  * Subtle mass leverage edge in trench blocks and ballcarrier contact.
- * Capped at +/-3.0 so technique (runBlock/passBlock/blockShedding/breakTackle) and strength remain primary.
+ * Capped at +/-3.0 so technique and strength remain primary.
  */
 export function getContactMassEdge(offWeightLbs: number, defWeightLbs: number): number {
   return Math.round(clamp((offWeightLbs - defWeightLbs) * 0.03, -3.0, 3.0) * 10) / 10;
@@ -105,6 +132,45 @@ export function getSecondary(team: Team): { cb1: Player; cb2: Player; slotDb: Pl
   return { cb1, cb2, slotDb, fs, ss };
 }
 
+/**
+ * Creates a realistic emergency blocking TE3 when a team deploys 13 Personnel without 3 TEs rostered.
+ */
+function makeEmergencyBlockingTe(teamId: string): Player {
+  return {
+    id: `${teamId}_te3_emergency`,
+    name: 'Backup Blocking TE3',
+    position: 'TE',
+    age: 26,
+    heightInches: 77,
+    weightLbs: 262,
+    overall: 66,
+    potential: 68,
+    depthChartOrder: 3,
+    morale: 80,
+    stamina: 85,
+    injuryStatus: 'Healthy',
+    schemeFit: 'Neutral',
+    contract: { salaryPerYear: 1.1, yearsRemaining: 1, guaranteed: 0.5, totalValue: 1.1 },
+    attributes: {
+      speed: 70,
+      strength: 80,
+      agility: 68,
+      awareness: 68,
+      catching: 67,
+      routeRunning: 62,
+      breakTackle: 68,
+      runBlock: 75,
+      passBlock: 73,
+    },
+    stats: {
+      gamesPlayed: 0, passYards: 0, passTDs: 0, interceptionsThrown: 0,
+      rushAttempts: 0, rushYards: 0, rushTDs: 0, receptions: 0, targets: 0,
+      recYards: 0, recTDs: 0, tackles: 0, sacks: 0, interceptions: 0,
+      forcedFumbles: 0, fgMade: 0, fgAtt: 0,
+    },
+  };
+}
+
 export function getSkillPlayers(team: Team) {
   const qbs = team.roster.filter(p => p.position === 'QB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
   const rbs = team.roster.filter(p => p.position === 'RB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
@@ -119,59 +185,58 @@ export function getSkillPlayers(team: Team) {
     wr1: wrs[0] || team.roster[2] || team.roster[0],
     wr2: wrs[1] || wrs[0] || team.roster[2] || team.roster[0],
     wr3: wrs[2] || wrs[1] || wrs[0] || team.roster[2] || team.roster[0],
-    te1: tes[0] || wrs[2] || wrs[0] || team.roster[0],
-    te2: tes[1] || tes[0] || wrs[2] || team.roster[0],
+    te1: tes[0] || makeEmergencyBlockingTe(team.id),
+    te2: tes[1] || makeEmergencyBlockingTe(team.id),
+    te3: tes[2] || makeEmergencyBlockingTe(team.id),
     k: ks[0] || team.roster[team.roster.length - 1],
   };
 }
 
 /**
- * Determines which opposing defender is assigned to cover a receiver based on
- * defensive shell (Base vs Nickel vs Dime) and offensive alignment.
+ * Returns which skill receiver roles are ACTUALLY on the field for a given personnel package!
+ * Prevents ghost WR2/WR3 targets when running 13/22 personnel, or ghost TE targets in 10 personnel.
  */
+export function getEligibleReceiverRoles(pkg: PersonnelPackage): ReceiverRole[] {
+  if (pkg.startsWith('13 ')) return ['WR1', 'TE1', 'TE2', 'TE3', 'RB'];
+  if (pkg.startsWith('22 ')) return ['WR1', 'TE1', 'TE2', 'RB'];
+  if (pkg.startsWith('12 ')) return ['WR1', 'WR2', 'TE1', 'TE2', 'RB'];
+  if (pkg.startsWith('21 ')) return ['WR1', 'WR2', 'TE1', 'RB'];
+  if (pkg.startsWith('10 ')) return ['WR1', 'WR2', 'WR3', 'RB'];
+  return ['WR1', 'WR2', 'WR3', 'TE1', 'RB']; // 11 Personnel
+}
+
 export function assignCoverageDefender(
-  receiverRole: 'WR1' | 'WR2' | 'WR3' | 'TE1' | 'TE2' | 'RB',
+  receiverRole: ReceiverRole,
   defTeam: Team,
   shell: DefensiveShell,
   alignment: FormationAlignment
 ): { defender: Player; coverageRole: string } {
-  const { cb1, cb2, slotDb, fs, ss } = getSecondary(defTeam);
+  const { cb1, cb2, slotDb, ss } = getSecondary(defTeam);
   const { lbs } = getFrontSeven(defTeam);
   const lb1 = lbs[0] || ss;
   const lb2 = lbs[1] || lb1;
 
-  if (receiverRole === 'WR1') {
-    return { defender: cb1, coverageRole: 'CB1' };
-  }
-  if (receiverRole === 'WR2') {
-    return { defender: cb2, coverageRole: 'CB2' };
-  }
+  if (receiverRole === 'WR1') return { defender: cb1, coverageRole: 'CB1' };
+  if (receiverRole === 'WR2') return { defender: cb2, coverageRole: 'CB2' };
   if (receiverRole === 'WR3') {
-    if (shell === 'Base (4-3/3-4)') {
-      // Caught in Base against 3-wide! LB2 or SS forced into slot coverage
-      return { defender: lb2, coverageRole: 'Base LB in Slot' };
-    }
+    if (shell === 'Base (4-3/3-4)') return { defender: lb2, coverageRole: 'Base LB in Slot' };
     return { defender: slotDb, coverageRole: 'Nickel DB' };
   }
   if (receiverRole === 'TE1') {
     if (shell === 'Base (4-3/3-4)') {
-      return { defender: lb1, coverageRole: alignment === 'Spread / Empty' ? 'Base LB Flexed Wide' : 'Base LB' };
+      return { defender: lb1, coverageRole: alignment === 'Spread / Empty' ? 'Base LB Flexed' : 'Base LB' };
     }
-    if (shell === 'Dime (6 DB)') {
-      return { defender: ss, coverageRole: 'Dime Safety' };
-    }
+    if (shell === 'Dime (6 DB)') return { defender: ss, coverageRole: 'Dime Safety' };
     return { defender: alignment === 'Spread / Empty' ? slotDb : ss, coverageRole: alignment === 'Spread / Empty' ? 'Nickel DB' : 'Strong Safety' };
   }
   if (receiverRole === 'TE2') {
-    if (shell === 'Base (4-3/3-4)') {
-      return { defender: lb2, coverageRole: alignment === 'Spread / Empty' ? 'Base LB2 Flexed Wide' : 'Base LB2' };
-    }
-    return { defender: lb1, coverageRole: 'Nickel LB' };
+    if (shell === 'Base (4-3/3-4)') return { defender: lb2, coverageRole: 'Base LB2' };
+    return { defender: ss, coverageRole: 'Nickel Safety' };
   }
-  // RB out of the backfield
-  if (shell === 'Dime (6 DB)') {
-    return { defender: lb1, coverageRole: 'Dime LB' };
+  if (receiverRole === 'TE3') {
+    return { defender: lb2, coverageRole: 'Box LB' };
   }
+  if (shell === 'Dime (6 DB)') return { defender: lb1, coverageRole: 'Dime LB' };
   return { defender: lb2, coverageRole: 'LB vs Backfield' };
 }
 
@@ -188,10 +253,11 @@ export function evaluatePassProtection(
     blitzRate: string;
     speedRushActive: boolean;
     playActionBonus?: number;
-    schemeBonus?: number;
+    schemeOffMod?: number;
+    schemeDefMod?: number;
     fatiguePenaltyDef?: number;
   }
-): { offScore: number; defScore: number; edge: number; topRusher: Player; topBlocker: Player } {
+): { offScore: number; defScore: number; edge: number; topRusher: Player; weakestOl: Player; topBlocker: Player } {
   const ol = getOffensiveLinemen(offTeam);
   const { dLine, lbs } = getFrontSeven(defTeam);
   const skill = getSkillPlayers(offTeam);
@@ -204,20 +270,22 @@ export function evaluatePassProtection(
 
   let offScore = olAvgPassBlock * 0.58 + olAvgStrength * 0.18 + olAvgAwareness * 0.14 + olAvgAgility * 0.10;
 
-  // Extra max-protect help from TE/RB in condensed sets
-  if (options.alignment === 'Condensed / Heavy Box' || isHeavyPersonnel(options.personnel)) {
+  // Extra max-protect chip help ONLY applies when NOT in Spread / Empty!
+  if (options.alignment === 'Condensed / Heavy Box') {
     const tePbk = skill.te1.attributes.passBlock ?? 68;
-    offScore += clamp((tePbk - 68) * 0.14 + 1.8, 0.5, 4.5);
+    offScore += clamp((tePbk - 68) * 0.16 + 3.0, 1.5, 5.5);
+  } else if (options.alignment === 'Balanced' && isHeavyPersonnel(options.personnel)) {
+    const tePbk = skill.te1.attributes.passBlock ?? 68;
+    offScore += clamp((tePbk - 68) * 0.12 + 1.2, 0.2, 3.0);
+  } else if (options.alignment === 'Spread / Empty') {
+    offScore -= 2.5; // Pure 5-man protection — no RB/TE chip help!
   }
-  if (options.alignment === 'Spread / Empty') {
-    offScore -= 1.8; // 5-man protection only, no chip help
-  }
-  offScore += options.playActionBonus || 0;
 
-  // Defensive pass rush score
+  offScore += options.playActionBonus || 0;
+  offScore += options.schemeOffMod || 0;
+
   const rushers = [...dLine];
   if (options.speedRushActive && rushers.length > 0) {
-    // Speed rush leans harder on speed & agility stunts vs OL agility
     rushers.sort((a, b) => (b.attributes.passRush ?? 70) + b.attributes.speed * 0.5 - ((a.attributes.passRush ?? 70) + a.attributes.speed * 0.5));
   }
   const activeRushers = rushers.slice(0, 4);
@@ -228,35 +296,34 @@ export function evaluatePassProtection(
 
   let defScore = dlAvgPassRush * 0.58 + dlAvgSpeed * 0.22 + dlAvgStrength * 0.20;
 
-  // Subtle trench weight leverage
   const massEdge = getContactMassEdge(olAvgWeight, dlAvgWeight);
   offScore += massEdge * 0.6;
 
-  // Blitz pressure modifier
-  if (options.blitzRate.includes('Aggressive')) defScore += 3.5;
-  else if (options.blitzRate.includes('House')) defScore += 6.0;
+  if (options.blitzRate.includes('Aggressive')) defScore += 3.0;
+  else if (options.blitzRate.includes('House')) defScore += 4.5;
   else if (options.blitzRate.includes('Conservative')) defScore -= 2.0;
 
-  // Speed Pass Rush package modifier (depends on rusher speed vs OL agility!)
   if (options.speedRushActive) {
-    const speedVsAgi = clamp((dlAvgSpeed - olAvgAgility) * 0.22, -1.5, 4.5);
-    defScore += 2.5 + speedVsAgi;
+    const speedVsAgi = clamp((dlAvgSpeed - olAvgAgility) * 0.22, -1.5, 4.0);
+    defScore += 2.2 + speedVsAgi;
   }
 
-  // Scheme & fatigue modifiers
-  defScore += options.schemeBonus || 0;
+  defScore += options.schemeDefMod || 0;
   defScore -= options.fatiguePenaltyDef || 0;
 
   const topRusher = [...dLine, ...lbs].sort(
     (a, b) => ((b.attributes.passRush ?? 65) + b.attributes.speed * 0.2) - ((a.attributes.passRush ?? 65) + a.attributes.speed * 0.2)
   )[0] || defTeam.roster[0];
-  const topBlocker = [...ol].sort((a, b) => (b.attributes.passBlock ?? 70) - (a.attributes.passBlock ?? 70))[0] || ol[0];
+  const sortedOl = [...ol].sort((a, b) => (b.attributes.passBlock ?? 70) - (a.attributes.passBlock ?? 70));
+  const topBlocker = sortedOl[0] || ol[0];
+  const weakestOl = sortedOl[sortedOl.length - 1] || ol[0];
 
   return {
     offScore: Math.round(offScore * 10) / 10,
     defScore: Math.round(defScore * 10) / 10,
     edge: Math.round((offScore - defScore) * 10) / 10,
     topRusher,
+    weakestOl,
     topBlocker,
   };
 }
@@ -275,7 +342,8 @@ export function evaluateRunMatchup(
     defShell: DefensiveShell;
     stopTheRunPriority: boolean;
     heavyBoxPowerActive: boolean;
-    schemeBonus?: number;
+    schemeOffMod?: number;
+    schemeDefMod?: number;
     fatiguePenaltyDef?: number;
   }
 ): { trenchEdge: number; ballcarrierEdge: number; totalEdge: number; offScore: number; defScore: number; keyDefender: Player } {
@@ -291,17 +359,16 @@ export function evaluateRunMatchup(
 
   let blockersScore = olRunBlock * 0.60 + olStrength * 0.25 + olAwareness * 0.15;
 
-  // Tight end / extra blocker contribution depends on their ACTUAL runBlock & strength
-  if (isHeavyPersonnel(options.personnel) || options.alignment === 'Condensed / Heavy Box') {
+  if (options.alignment !== 'Spread / Empty' && (isHeavyPersonnel(options.personnel) || options.alignment === 'Condensed / Heavy Box')) {
     const teRbk = skill.te1.attributes.runBlock ?? 68;
     const teStr = skill.te1.attributes.strength;
     blockersScore += clamp(((teRbk * 0.7 + teStr * 0.3) - 72) * 0.22 + 2.0, -1.0, 5.0);
   }
-  if (options.heavyBoxPowerActive && (isHeavyPersonnel(options.personnel) || options.alignment === 'Condensed / Heavy Box')) {
-    blockersScore += 2.8;
+  if (options.heavyBoxPowerActive && options.alignment !== 'Spread / Empty' && (isHeavyPersonnel(options.personnel) || options.alignment === 'Condensed / Heavy Box')) {
+    blockersScore += 2.6;
   }
+  blockersScore += options.schemeOffMod || 0;
 
-  // Defensive run front depends on shell (Base = heavy DL+LBs; Nickel/Dime = lighter DBs forced into run fits!)
   const boxDefenders: Player[] =
     options.defShell === 'Base (4-3/3-4)'
       ? [...dLine.slice(0, 4), ...lbs.slice(0, 2)]
@@ -316,17 +383,15 @@ export function evaluateRunMatchup(
 
   let frontScore = defBlockShed * 0.45 + defStrength * 0.25 + defTackle * 0.30;
 
-  // Box count & personnel shell physics
   if (options.defShell === 'Base (4-3/3-4)') frontScore += 2.2;
-  if (options.defShell === 'Nickel (5 DB)' && isHeavyPersonnel(options.personnel)) frontScore -= 3.2;
-  if (options.defShell === 'Dime (6 DB)') frontScore -= 5.5;
-  if (options.stopTheRunPriority) frontScore += 3.5;
+  if (options.defShell === 'Nickel (5 DB)' && isHeavyPersonnel(options.personnel)) frontScore -= 3.0;
+  if (options.defShell === 'Dime (6 DB)') frontScore -= 5.0;
+  if (options.stopTheRunPriority) frontScore += 3.2;
+  frontScore += options.schemeDefMod || 0;
 
-  // Subtle mass leverage in the trenches
   const trenchMassEdge = getContactMassEdge(olWeight, defWeight);
-  const trenchEdge = (blockersScore + trenchMassEdge + (options.schemeBonus || 0)) - (frontScore - (options.fatiguePenaltyDef || 0));
+  const trenchEdge = (blockersScore + trenchMassEdge) - (frontScore - (options.fatiguePenaltyDef || 0));
 
-  // Ballcarrier vs primary tackler (open-field / second level)
   const keyDefender = lbs[0] || dLine[0] || ss;
   const rbScore =
     (rb.attributes.breakTackle ?? 74) * 0.38 +
@@ -355,7 +420,7 @@ export function evaluateRunMatchup(
 }
 
 /**
- * Evaluates a 1-on-1 Receiving Matchup using granular attributes + subtle height/weight physics.
+ * Evaluates a 1-on-1 Receiving Matchup using granular attributes + subtle height/weight physics + scheme mods.
  * NEVER uses player.overall.
  */
 export function evaluateReceivingMatchup(
@@ -368,7 +433,8 @@ export function evaluateReceivingMatchup(
     slotMotionActive?: boolean;
     tempoShiftAdvantage?: boolean;
     bracketHelpDefender?: Player;
-    schemeBonus?: number;
+    schemeOffMod?: number;
+    schemeDefMod?: number;
     fatiguePenaltyDef?: number;
   }
 ): {
@@ -379,10 +445,10 @@ export function evaluateReceivingMatchup(
   defScore: number;
   reasonTag: string;
 } {
-  const recRoute = receiver.attributes.routeRunning ?? 72;
+  const recRoute = receiver.attributes.routeRunning ?? 70;
   const recSpeed = receiver.attributes.speed;
   const recAgi = receiver.attributes.agility;
-  const recCatch = receiver.attributes.catching ?? 74;
+  const recCatch = receiver.attributes.catching ?? 72;
   const recAwr = receiver.attributes.awareness;
 
   const defCov = coverageShell === 'Man'
@@ -392,45 +458,37 @@ export function evaluateReceivingMatchup(
   const defAgi = defender.attributes.agility;
   const defAwr = defender.attributes.awareness;
 
-  // Core route separation vs coverage
   let offSep = recRoute * 0.42 + recSpeed * 0.28 + recAgi * 0.20 + recAwr * 0.10;
   let defSep = defCov * 0.48 + defSpeed * 0.24 + defAgi * 0.16 + defAwr * 0.12;
 
-  // Subtle quickness edge for compact agile players against heavier defenders in space
   const quickEdge = getSpaceQuicknessEdge(receiver, defender);
   offSep += quickEdge;
 
-  // Subtle height/weight contested-catch leverage (slightly amplified in red zone or boundary size ISO)
   const rawSizeEdge = getContestedCatchSizeEdge(receiver, defender);
   const sizeWeight = options.isRedZone || options.boundarySizeIsoActive ? 1.15 : 0.75;
   const sizeEdge = Math.round(rawSizeEdge * sizeWeight * 10) / 10;
 
-  // Catching reliability vs defender ball skills
   const catchComponent = (recCatch - defCov) * 0.22;
 
-  // Tactical modifiers (meaningful leverage, NEVER automatic wins!)
-  let tacticalMod = options.schemeBonus || 0;
+  let tacticalMod = (options.schemeOffMod || 0) - (options.schemeDefMod || 0);
   let reasonTag = `${receiver.position} vs ${defender.position}`;
 
   if (options.tempoShiftAdvantage) {
-    // Tempo prevents defensive sub & taxes defender footing slightly,
-    // but the actual matchup edge STILL comes from receiver vs defender attributes!
-    tacticalMod += 3.0;
-    reasonTag = `No-Huddle Personnel Lock (${receiver.position} vs ${defender.position})`;
+    tacticalMod += 2.6;
+    reasonTag = `No-Huddle Lock (${receiver.position} vs ${defender.position})`;
   }
   if (options.slotMotionActive && recAgi >= defAgi) {
-    tacticalMod += 2.8;
+    tacticalMod += 2.5;
     reasonTag = `Orbit Motion Leverage`;
   }
   if (options.boundarySizeIsoActive && rawSizeEdge > 0.8) {
-    tacticalMod += 2.2;
+    tacticalMod += 2.0;
     reasonTag = `Boundary Size ISO (${formatHeight(receiver.heightInches)} vs ${formatHeight(defender.heightInches)})`;
   }
   if (options.bracketHelpDefender) {
     const fsZone = options.bracketHelpDefender.attributes.zoneCoverage ?? 78;
     const fsAwr = options.bracketHelpDefender.attributes.awareness;
-    // Double bracket adds realistic safety-help penalty scaled by FS's actual zone/awareness
-    defSep += clamp(((fsZone + fsAwr) / 2 - 68) * 0.25 + 4.0, 3.0, 9.0);
+    defSep += clamp(((fsZone + fsAwr) / 2 - 68) * 0.25 + 4.0, 3.0, 8.5);
     reasonTag = `Bracket Double (${defender.name} + ${options.bracketHelpDefender.name})`;
   }
 
@@ -458,9 +516,8 @@ function getVerdict(edge: number): MatchupBreakdown['verdict'] {
 }
 
 /**
- * Generates live pre-game Matchup Preview cards for the Gameplan screen so coaches
- * can experiment with personnel, alignment, tempo, and sub-rules to see where
- * their roster actually holds attribute advantages against this week's opponent.
+ * Generates live pre-game Matchup Preview cards reflecting BOTH roster attributes
+ * AND scheme coherence / coverage-vs-offense counters!
  */
 export function previewGameplanMatchups(
   userTeam: Team,
@@ -469,6 +526,26 @@ export function previewGameplanMatchups(
 ): MatchupBreakdown[] {
   const userSkill = getSkillPlayers(userTeam);
   const oppSkill = getSkillPlayers(oppTeam);
+  const oppGp = generateOpponentGameplan(oppTeam, userTeam, gameplan);
+
+  const userCoherence = evaluateSchemeCoherence(gameplan, userTeam);
+  const oppCoherence = evaluateSchemeCoherence(oppGp, oppTeam);
+
+  const userOffVsOppDef = evaluateCoverageVsOffense(
+    gameplan.offensiveStyle,
+    gameplan.personnelPackage,
+    gameplan.formationAlignment || 'Balanced',
+    oppGp.defensivePrimaryCoverage,
+    oppGp.defensiveBlitzRate
+  );
+  const oppOffVsUserDef = evaluateCoverageVsOffense(
+    oppGp.offensiveStyle,
+    oppGp.personnelPackage,
+    oppGp.formationAlignment || 'Balanced',
+    gameplan.defensivePrimaryCoverage,
+    gameplan.defensiveBlitzRate
+  );
+
   const alignment: FormationAlignment = gameplan.formationAlignment || 'Balanced';
   const personnel = gameplan.personnelPackage || '11 Personnel (1 TE, 1 RB, 3 WR)';
   const rules = gameplan.activeSubStrategyRuleIds || [];
@@ -477,65 +554,78 @@ export function previewGameplanMatchups(
     gameplan.tempo === 'Up-Tempo (Hurry-Up)';
   const tempoShiftActive = isNoHuddle && rules.includes('sub_tempo_formation_shift');
 
-  // Predict what defensive shell opponent uses against your personnel/tempo
   let oppShell = getNaturalDefensiveShell(personnel, 1, 10);
   if (tempoShiftActive && isHeavyPersonnel(personnel) && alignment === 'Spread / Empty') {
-    oppShell = 'Base (4-3/3-4)'; // Caught in Base when you flex wide!
+    oppShell = 'Base (4-3/3-4)';
   } else if (tempoShiftActive && isLightPersonnel(personnel) && alignment === 'Condensed / Heavy Box') {
-    oppShell = 'Nickel (5 DB)'; // Caught in Nickel when you condense to run!
+    oppShell = 'Nickel (5 DB)';
   }
 
-  // 1. Offensive Pass Protection vs Opponent Pass Rush
+  // 1. Pass Protection vs Opponent Pass Rush
   const passPro = evaluatePassProtection(userTeam, oppTeam, {
     alignment,
     personnel,
-    blitzRate: 'Balanced (30%)',
-    speedRushActive: false,
-    playActionBonus: gameplan.offensiveStyle === 'Play Action Heavy' ? 2.5 : 0,
+    blitzRate: oppGp.defensiveBlitzRate,
+    speedRushActive: oppGp.activeSubStrategyRuleIds.includes('sub_nascar_pass_rush'),
+    playActionBonus: gameplan.offensiveStyle === 'Play Action Heavy' && alignment !== 'Spread / Empty' ? 2.0 : 0,
+    schemeOffMod: userCoherence.offPassProMod,
+    schemeDefMod: oppCoherence.defPassRushMod + userOffVsOppDef.passRushMod,
   });
 
-  // 2. Offensive Run Trenches vs Opponent Run Front
+  // 2. Run Blocking & RB vs Front
   const runMatch = evaluateRunMatchup(userTeam, oppTeam, userSkill.rb1, {
     personnel,
     alignment,
     defShell: oppShell,
-    stopTheRunPriority: false,
+    stopTheRunPriority: oppGp.stopTheRunPriority,
     heavyBoxPowerActive: rules.includes('sub_heavy_box_power'),
+    schemeOffMod: userCoherence.offRunMod,
+    schemeDefMod: oppCoherence.defRunMod + userOffVsOppDef.runDefenseMod,
   });
 
-  // 3. WR1 vs Opponent CB1
+  // 3. WR1 vs Opp CB1
+  const oppCovManZone: 'Man' | 'Zone' =
+    oppGp.defensivePrimaryCoverage === 'Cover 1 Man' || oppGp.defensivePrimaryCoverage === 'Cover 0 All-Out' ? 'Man' : 'Zone';
   const wr1Pair = assignCoverageDefender('WR1', oppTeam, oppShell, alignment);
-  const wr1Match = evaluateReceivingMatchup(userSkill.wr1, wr1Pair.defender, 'Man', {
+  const oppSec = getSecondary(oppTeam);
+  const wr1Match = evaluateReceivingMatchup(userSkill.wr1, wr1Pair.defender, oppCovManZone, {
     boundarySizeIsoActive: rules.includes('sub_boundary_size_iso'),
     slotMotionActive: rules.includes('sub_slot_motion_mismatch'),
+    bracketHelpDefender: oppGp.activeSubStrategyRuleIds.includes('sub_star_wr_bracket') ? oppSec.fs : undefined,
+    schemeOffMod: userCoherence.offSeparationMod,
+    schemeDefMod: oppCoherence.defCoverageMod + userOffVsOppDef.passCoverageMod,
   });
 
-  // 4. Secondary Receiver Matchup (TE1 vs LB/SS if heavy, or WR3/Slot vs Nickel/LB if spread)
-  const secondaryRole: 'TE1' | 'WR3' = isHeavyPersonnel(personnel) ? 'TE1' : 'WR3';
-  const secondaryRec = secondaryRole === 'TE1' ? userSkill.te1 : userSkill.wr3;
+  // 4. Secondary Receiver Matchup (reflects actual personnel eligibility!)
+  const secondaryRole: ReceiverRole = personnel.startsWith('13 ') ? 'TE2' : isHeavyPersonnel(personnel) ? 'TE1' : 'WR3';
+  const secondaryRec = secondaryRole === 'TE2' ? userSkill.te2 : secondaryRole === 'TE1' ? userSkill.te1 : userSkill.wr3;
   const secPair = assignCoverageDefender(secondaryRole, oppTeam, oppShell, alignment);
-  const secMatch = evaluateReceivingMatchup(secondaryRec, secPair.defender, 'Zone', {
+  const secMatch = evaluateReceivingMatchup(secondaryRec, secPair.defender, oppCovManZone, {
     tempoShiftAdvantage: tempoShiftActive,
     slotMotionActive: secondaryRole === 'WR3' && rules.includes('sub_slot_motion_mismatch'),
+    schemeOffMod: userCoherence.offSeparationMod,
+    schemeDefMod: oppCoherence.defCoverageMod + userOffVsOppDef.passCoverageMod,
   });
 
-  // 5. Our Defensive Pass Rush vs Opponent OL
+  // 5. Our Pass Rush vs Opp OL
   const defPassRush = evaluatePassProtection(oppTeam, userTeam, {
-    alignment: 'Balanced',
-    personnel: '11 Personnel (1 TE, 1 RB, 3 WR)',
+    alignment: oppGp.formationAlignment || 'Balanced',
+    personnel: oppGp.personnelPackage,
     blitzRate: gameplan.defensiveBlitzRate,
     speedRushActive: rules.includes('sub_nascar_pass_rush'),
+    schemeOffMod: oppCoherence.offPassProMod,
+    schemeDefMod: userCoherence.defPassRushMod + oppOffVsUserDef.passRushMod,
   });
   const ourRushEdge = Math.round(-defPassRush.edge * 10) / 10;
 
-  // 6. Our Coverage vs Opponent WR1
+  // 6. Our Coverage vs Opp WR1 (now accurately penalized if House Blitz + Zone conflict!)
   const userSec = getSecondary(userTeam);
-  const oppWr1CovType: 'Man' | 'Zone' =
-    gameplan.defensivePrimaryCoverage === 'Cover 1 Man' || gameplan.defensivePrimaryCoverage === 'Cover 0 All-Out'
-      ? 'Man'
-      : 'Zone';
-  const oppWr1Match = evaluateReceivingMatchup(oppSkill.wr1, userSec.cb1, oppWr1CovType, {
+  const userCovManZone: 'Man' | 'Zone' =
+    gameplan.defensivePrimaryCoverage === 'Cover 1 Man' || gameplan.defensivePrimaryCoverage === 'Cover 0 All-Out' ? 'Man' : 'Zone';
+  const oppWr1Match = evaluateReceivingMatchup(oppSkill.wr1, userSec.cb1, userCovManZone, {
     bracketHelpDefender: rules.includes('sub_star_wr_bracket') ? userSec.fs : undefined,
+    schemeOffMod: oppCoherence.offSeparationMod,
+    schemeDefMod: userCoherence.defCoverageMod + oppOffVsUserDef.passCoverageMod,
   });
   const ourCovEdge = Math.round(-oppWr1Match.totalEdge * 10) / 10;
 
@@ -544,13 +634,13 @@ export function previewGameplanMatchups(
       id: 'm_pass_pro',
       category: 'Offense',
       title: 'Pass Protection vs. Pass Rush',
-      offLabel: `OL (${passPro.topBlocker.name} ${passPro.topBlocker.attributes.passBlock} PBK)`,
-      defLabel: `DL (${passPro.topRusher.name} ${passPro.topRusher.attributes.passRush} PMV)`,
+      offLabel: `OL (Weakest: ${passPro.weakestOl.name} ${passPro.weakestOl.attributes.passBlock} PBK)`,
+      defLabel: `${passPro.topRusher.name} (${passPro.topRusher.attributes.passRush} PMV / ${passPro.topRusher.attributes.speed} SPD)`,
       offScore: passPro.offScore,
       defScore: passPro.defScore,
       edge: passPro.edge,
       verdict: getVerdict(passPro.edge),
-      detail: `${alignment} alignment • OL passBlock/strength/weight vs. opposing passRush/speed`,
+      detail: `${alignment} vs Opp ${oppGp.defensiveBlitzRate}`,
     },
     {
       id: 'm_run_front',
@@ -562,26 +652,26 @@ export function previewGameplanMatchups(
       defScore: runMatch.defScore,
       edge: runMatch.totalEdge,
       verdict: getVerdict(runMatch.totalEdge),
-      detail: `Trench edge ${runMatch.trenchEdge >= 0 ? '+' : ''}${runMatch.trenchEdge} | Contact edge ${runMatch.ballcarrierEdge >= 0 ? '+' : ''}${runMatch.ballcarrierEdge}`,
+      detail: `Trench ${runMatch.trenchEdge >= 0 ? '+' : ''}${runMatch.trenchEdge} | Contact ${runMatch.ballcarrierEdge >= 0 ? '+' : ''}${runMatch.ballcarrierEdge}`,
     },
     {
       id: 'm_wr1_cb1',
       category: 'Offense',
       title: 'Boundary Matchup (WR1 vs. CB1)',
       offLabel: `${userSkill.wr1.name} (${formatHeight(userSkill.wr1.heightInches)}, ${userSkill.wr1.attributes.speed} SPD / ${userSkill.wr1.attributes.routeRunning} RTE)`,
-      defLabel: `${wr1Pair.defender.name} (${formatHeight(wr1Pair.defender.heightInches)}, ${wr1Pair.defender.attributes.speed} SPD / ${wr1Pair.defender.attributes.manCoverage} MCV)`,
+      defLabel: `${wr1Pair.defender.name} (${oppGp.defensivePrimaryCoverage} • ${wr1Pair.defender.attributes.manCoverage} MCV)`,
       offScore: wr1Match.offScore,
       defScore: wr1Match.defScore,
       edge: wr1Match.totalEdge,
       verdict: getVerdict(wr1Match.totalEdge),
-      detail: `Separation ${wr1Match.separationEdge >= 0 ? '+' : ''}${wr1Match.separationEdge} | Size/Reach ${wr1Match.sizeEdge >= 0 ? '+' : ''}${wr1Match.sizeEdge}`,
+      detail: `${userOffVsOppDef.summary}`,
     },
     {
       id: 'm_flex_slot',
       category: 'Offense',
-      title: secondaryRole === 'TE1' ? 'Tight End Flex vs. Coverage' : 'Slot WR vs. Inside Defender',
+      title: secondaryRole === 'TE2' ? 'TE2 vs. Coverage (13 Pers.)' : secondaryRole === 'TE1' ? 'TE1 vs. Coverage' : 'Slot WR vs. Inside Defender',
       offLabel: `${secondaryRec.name} (${formatHeight(secondaryRec.heightInches)}, ${secondaryRec.attributes.speed} SPD / ${secondaryRec.attributes.routeRunning} RTE)`,
-      defLabel: `${secPair.defender.name} (${secPair.coverageRole} • ${secPair.defender.attributes.speed} SPD / ${secPair.defender.attributes.zoneCoverage} ZCV)`,
+      defLabel: `${secPair.defender.name} (${secPair.coverageRole} • ${secPair.defender.attributes.zoneCoverage} ZCV)`,
       offScore: secMatch.offScore,
       defScore: secMatch.defScore,
       edge: secMatch.totalEdge,
@@ -598,7 +688,7 @@ export function previewGameplanMatchups(
       defScore: defPassRush.offScore,
       edge: ourRushEdge,
       verdict: getVerdict(ourRushEdge),
-      detail: `${gameplan.defensiveBlitzRate}${rules.includes('sub_nascar_pass_rush') ? ' + 3rd-Down Speed Rush' : ''}`,
+      detail: `${gameplan.defensiveBlitzRate} vs Opp ${oppGp.offensiveStyle}`,
     },
     {
       id: 'm_def_cov',
@@ -610,7 +700,241 @@ export function previewGameplanMatchups(
       defScore: oppWr1Match.offScore,
       edge: ourCovEdge,
       verdict: getVerdict(ourCovEdge),
-      detail: `${gameplan.defensivePrimaryCoverage}${rules.includes('sub_star_wr_bracket') ? ` + ${userSec.fs.name} Safety Bracket` : ''}`,
+      detail: `${oppOffVsUserDef.summary}${userCoherence.defCoverageMod < -4 ? ' (⚠️ Blitz-Zone Conflict!)' : ''}`,
     },
   ];
+}
+
+/**
+ * Analyzes where the OPPONENT holds dangerous matchup advantages against YOUR roster,
+ * compares raw threat vs. mitigated threat under your current gameplan,
+ * and suggests actionable counter-schemes to minimize those threats!
+ */
+export function analyzeOpponentThreats(
+  userTeam: Team,
+  oppTeam: Team,
+  gameplan: Gameplan
+): OpponentThreat[] {
+  const userSkill = getSkillPlayers(userTeam);
+  const oppSkill = getSkillPlayers(oppTeam);
+  const userSec = getSecondary(userTeam);
+  const userFront = getFrontSeven(userTeam);
+  const oppFront = getFrontSeven(oppTeam);
+  const oppSec = getSecondary(oppTeam);
+  const userCoherence = evaluateSchemeCoherence(gameplan, userTeam);
+  const rules = gameplan.activeSubStrategyRuleIds || [];
+  const threats: OpponentThreat[] = [];
+
+  // 1. Opponent Alpha WR vs Our CB1
+  const rawWr1 = evaluateReceivingMatchup(oppSkill.wr1, userSec.cb1, 'Man', {});
+  const curCovShell: 'Man' | 'Zone' =
+    gameplan.defensivePrimaryCoverage === 'Cover 1 Man' || gameplan.defensivePrimaryCoverage === 'Cover 0 All-Out' ? 'Man' : 'Zone';
+  const curWr1 = evaluateReceivingMatchup(oppSkill.wr1, userSec.cb1, curCovShell, {
+    bracketHelpDefender: rules.includes('sub_star_wr_bracket') ? userSec.fs : undefined,
+    schemeDefMod: userCoherence.defCoverageMod,
+  });
+  if (rawWr1.totalEdge >= 1.5 || curWr1.totalEdge >= 2.5) {
+    const mitigated = rules.includes('sub_star_wr_bracket') && !gameplan.defensiveBlitzRate.includes('House');
+    threats.push({
+      id: 'threat_opp_wr1',
+      severity: curWr1.totalEdge >= 7 ? 'Critical' : curWr1.totalEdge >= 3.5 ? 'High' : 'Moderate',
+      side: 'Opp Offense vs Our Defense',
+      title: `Explosive Receiver Threat: ${oppSkill.wr1.name}`,
+      oppWeaponLabel: `${oppSkill.wr1.name} (${formatHeight(oppSkill.wr1.heightInches)}, ${oppSkill.wr1.attributes.speed} SPD / ${oppSkill.wr1.attributes.routeRunning} RTE / ${oppSkill.wr1.attributes.catching} CTH)`,
+      ourVulnerabilityLabel: `${userSec.cb1.name} (${formatHeight(userSec.cb1.heightInches)}, ${userSec.cb1.attributes.speed} SPD / ${userSec.cb1.attributes.manCoverage} MCV)`,
+      rawThreatEdge: Math.round(Math.max(0, rawWr1.totalEdge) * 10) / 10,
+      currentThreatEdge: Math.round(Math.max(0, curWr1.totalEdge) * 10) / 10,
+      isMitigated: mitigated,
+      mitigationAdvice: `Activate Star Receiver Bracket (${userSec.fs.name} over the top) and run Cover 4 Quarters or Cover 2 Zone with a disciplined rush to squeeze throwing lanes.`,
+      applyLabel: 'Bracket WR1 + Cover 4',
+      applyPatch: {
+        defensivePrimaryCoverage: 'Cover 4 Quarters',
+        defensiveBlitzRate: 'Conservative (15%)',
+        enableRuleId: 'sub_star_wr_bracket',
+      },
+    });
+  }
+
+  // 2. Opponent Premier Pass Rusher vs Our Offensive Line
+  const rawRush = evaluatePassProtection(userTeam, oppTeam, {
+    alignment: 'Balanced',
+    personnel: '11 Personnel (1 TE, 1 RB, 3 WR)',
+    blitzRate: 'Balanced (30%)',
+    speedRushActive: false,
+  });
+  const curRush = evaluatePassProtection(userTeam, oppTeam, {
+    alignment: gameplan.formationAlignment || 'Balanced',
+    personnel: gameplan.personnelPackage,
+    blitzRate: 'Balanced (30%)',
+    speedRushActive: false,
+    playActionBonus: gameplan.offensiveStyle === 'Play Action Heavy' && gameplan.formationAlignment !== 'Spread / Empty' ? 2.0 : 0,
+    schemeOffMod: userCoherence.offPassProMod,
+  });
+  const rawRushThreat = Math.round(Math.max(0, -rawRush.edge) * 10) / 10;
+  const curRushThreat = Math.round(Math.max(0, -curRush.edge) * 10) / 10;
+  if (rawRushThreat >= 1.5 || (oppFront.dLine[0]?.attributes.passRush ?? 75) >= 90) {
+    const mitigated = gameplan.formationAlignment === 'Condensed / Heavy Box' || gameplan.offensiveStyle === 'Quick West Coast';
+    threats.push({
+      id: 'threat_opp_rush',
+      severity: curRushThreat >= 6 ? 'Critical' : curRushThreat >= 3 ? 'High' : 'Moderate',
+      side: 'Opp Defense vs Our Offense',
+      title: `Pass-Rush Disruption: ${rawRush.topRusher.name}`,
+      oppWeaponLabel: `${rawRush.topRusher.name} (${rawRush.topRusher.attributes.passRush} PMV / ${rawRush.topRusher.attributes.speed} SPD / ${rawRush.topRusher.attributes.strength} STR)`,
+      ourVulnerabilityLabel: `OL Weak Link: ${rawRush.weakestOl.name} (${rawRush.weakestOl.attributes.passBlock} PBK / ${rawRush.weakestOl.weightLbs} lbs)`,
+      rawThreatEdge: Math.max(2.5, rawRushThreat),
+      currentThreatEdge: curRushThreat,
+      isMitigated: mitigated,
+      mitigationAdvice: `Switch to Condensed / Heavy Box (adds TE chip help) or run Quick West Coast so the ball comes out before ${rawRush.topRusher.name} reaches the pocket.`,
+      applyLabel: 'Condensed Chip + Quick West Coast',
+      applyPatch: {
+        formationAlignment: 'Condensed / Heavy Box',
+        offensiveStyle: 'Quick West Coast',
+      },
+    });
+  }
+
+  // 3. Opponent Mobile QB vs Our Linebackers
+  const fastestUserLb = [...userFront.lbs].sort((a, b) => b.attributes.speed - a.attributes.speed)[0] || userTeam.roster[0];
+  if (oppSkill.qb.attributes.speed >= 85) {
+    const rawMob = Math.round((oppSkill.qb.attributes.speed - fastestUserLb.attributes.speed + 4.5) * 10) / 10;
+    const isZone = curCovShell === 'Zone';
+    const hasSpy = rules.includes('sub_qb_contain_spy');
+    const curMob = Math.max(0, Math.round((rawMob - (hasSpy ? 5.5 : 0) - (isZone ? 2.5 : -2.5)) * 10) / 10);
+    threats.push({
+      id: 'threat_opp_qb_mob',
+      severity: curMob >= 6 ? 'Critical' : curMob >= 3 ? 'High' : 'Moderate',
+      side: 'Opp Offense vs Our Defense',
+      title: `Dual-Threat QB Scramble Risk: ${oppSkill.qb.name}`,
+      oppWeaponLabel: `${oppSkill.qb.name} (${oppSkill.qb.attributes.speed} SPD / ${oppSkill.qb.attributes.agility} AGI)`,
+      ourVulnerabilityLabel: `Spy LB: ${fastestUserLb.name} (${fastestUserLb.attributes.speed} SPD / ${fastestUserLb.attributes.tackle} TKL)`,
+      rawThreatEdge: Math.max(2.0, rawMob),
+      currentThreatEdge: curMob,
+      isMitigated: hasSpy && isZone,
+      mitigationAdvice: `Activate Edge Contain & Athletic QB Spy and stay in Zone Coverage (Cover 3/4) so defenders keep eyes on ${oppSkill.qb.name} instead of turning their backs in Man.`,
+      applyLabel: 'Enable QB Spy + Cover 3 Zone',
+      applyPatch: {
+        defensivePrimaryCoverage: 'Cover 3 Sky',
+        enableRuleId: 'sub_qb_contain_spy',
+      },
+    });
+  }
+
+  // 4. Opponent Ground Game vs Our Run Front
+  const rawRun = evaluateRunMatchup(oppTeam, userTeam, oppSkill.rb1, {
+    personnel: '21 Personnel (1 TE, 2 RB, 2 WR)',
+    alignment: 'Condensed / Heavy Box',
+    defShell: 'Nickel (5 DB)',
+    stopTheRunPriority: false,
+    heavyBoxPowerActive: false,
+  });
+  const curRun = evaluateRunMatchup(oppTeam, userTeam, oppSkill.rb1, {
+    personnel: '21 Personnel (1 TE, 2 RB, 2 WR)',
+    alignment: 'Condensed / Heavy Box',
+    defShell: gameplan.stopTheRunPriority ? 'Base (4-3/3-4)' : 'Nickel (5 DB)',
+    stopTheRunPriority: gameplan.stopTheRunPriority,
+    heavyBoxPowerActive: false,
+    schemeDefMod:
+      gameplan.defensivePrimaryCoverage === 'Cover 4 Quarters' ? -3.5 :
+      gameplan.defensivePrimaryCoverage === 'Cover 2 Zone' ? -2.0 : 2.0,
+  });
+  if (rawRun.totalEdge >= 2.0 || (oppSkill.rb1.attributes.breakTackle ?? 75) >= 88) {
+    const mitigated = gameplan.stopTheRunPriority && (gameplan.defensivePrimaryCoverage === 'Cover 3 Sky' || gameplan.defensivePrimaryCoverage === 'Cover 1 Man');
+    threats.push({
+      id: 'threat_opp_run',
+      severity: curRun.totalEdge >= 6.5 ? 'Critical' : curRun.totalEdge >= 3 ? 'High' : 'Moderate',
+      side: 'Opp Offense vs Our Defense',
+      title: `Power Ground Threat: ${oppSkill.rb1.name}`,
+      oppWeaponLabel: `${oppSkill.rb1.name} (${formatHeight(oppSkill.rb1.heightInches)}, ${oppSkill.rb1.weightLbs} lbs • ${oppSkill.rb1.attributes.breakTackle} BTK / ${oppSkill.rb1.attributes.speed} SPD)`,
+      ourVulnerabilityLabel: `Front Fit: ${curRun.keyDefender.name} (${curRun.keyDefender.attributes.blockShedding} BSH / ${curRun.keyDefender.attributes.tackle} TKL)`,
+      rawThreatEdge: Math.round(Math.max(2.0, rawRun.totalEdge) * 10) / 10,
+      currentThreatEdge: Math.round(Math.max(0, curRun.totalEdge) * 10) / 10,
+      isMitigated: mitigated,
+      mitigationAdvice: `Load the box with Cover 3 Sky or Cover 1 Man (8-man box) and avoid soft Cover 4 / Cover 2 boxes against ${oppSkill.rb1.name}.`,
+      applyLabel: '8-Man Box (Cover 3 Sky)',
+      applyPatch: {
+        defensivePrimaryCoverage: 'Cover 3 Sky',
+        stopTheRunPriority: true,
+        defensiveBlitzRate: 'Balanced (30%)',
+      },
+    });
+  }
+
+  // 5. Opponent Shutdown CB1 vs Our WR1
+  const shutCb = evaluateReceivingMatchup(userSkill.wr1, oppSec.cb1, 'Man', {});
+  if (shutCb.totalEdge <= -2.0 || (oppSec.cb1.attributes.manCoverage ?? 75) >= 92) {
+    const wr1Share = gameplan.skillTouches?.find(t => t.playerId === userSkill.wr1.id)?.targetSharePercent ?? 30;
+    const mitigated = wr1Share <= 22 || rules.includes('sub_slot_motion_mismatch');
+    const rawThreat = Math.round(Math.max(2.5, -shutCb.totalEdge) * 10) / 10;
+    threats.push({
+      id: 'threat_opp_cb1',
+      severity: rawThreat >= 6 ? 'Critical' : 'High',
+      side: 'Opp Defense vs Our Offense',
+      title: `Shutdown Corner Alert: ${oppSec.cb1.name}`,
+      oppWeaponLabel: `${oppSec.cb1.name} (${formatHeight(oppSec.cb1.heightInches)}, ${oppSec.cb1.attributes.manCoverage} MCV / ${oppSec.cb1.attributes.speed} SPD)`,
+      ourVulnerabilityLabel: `${userSkill.wr1.name} (${userSkill.wr1.attributes.routeRunning} RTE / ${userSkill.wr1.attributes.speed} SPD)`,
+      rawThreatEdge: rawThreat,
+      currentThreatEdge: mitigated ? Math.max(0.5, Math.round((rawThreat - 3.5) * 10) / 10) : rawThreat,
+      isMitigated: mitigated,
+      mitigationAdvice: `Use Orbit Motion to avoid ${oppSec.cb1.name}’s press jam, or dial down WR1’s target share and attack CB2/Slot/TE matchups instead.`,
+      applyLabel: 'Enable Orbit Motion',
+      applyPatch: {
+        enableRuleId: 'sub_slot_motion_mismatch',
+      },
+    });
+  }
+
+  return threats.sort((a, b) => b.currentThreatEdge - a.currentThreatEdge).slice(0, 4);
+}
+
+/**
+ * Generates an automatic Team Strengths & Weaknesses audit for Career Onboarding Step 3
+ * using purely granular attributes and height/weight profiles.
+ */
+export function auditRosterStrengthsAndWeaknesses(team: Team): RosterAuditSummary {
+  const skill = getSkillPlayers(team);
+  const ol = getOffensiveLinemen(team);
+  const { dLine, lbs } = getFrontSeven(team);
+  const sec = getSecondary(team);
+
+  const olPbk = ol.reduce((s, p) => s + (p.attributes.passBlock ?? 72), 0) / ol.length;
+  const olRbk = ol.reduce((s, p) => s + (p.attributes.runBlock ?? 72), 0) / ol.length;
+  const dlRush = dLine.reduce((s, p) => s + (p.attributes.passRush ?? 72), 0) / dLine.length;
+  const wrRte = ((skill.wr1.attributes.routeRunning ?? 75) + (skill.wr2.attributes.routeRunning ?? 75)) / 2;
+  const teRec = ((skill.te1.attributes.routeRunning ?? 70) + (skill.te1.attributes.catching ?? 72)) / 2;
+  const cbMan = ((sec.cb1.attributes.manCoverage ?? 75) + (sec.cb2.attributes.manCoverage ?? 75)) / 2;
+  const lbCov = lbs.reduce((s, p) => s + (p.attributes.zoneCoverage ?? 72), 0) / lbs.length;
+
+  const scores = [
+    { unit: 'Quarterback', val: ((skill.qb.attributes.throwAccuracy ?? 76) + (skill.qb.attributes.throwPower ?? 78)) / 2, detail: `${skill.qb.name}: ${skill.qb.attributes.throwPower} THP / ${skill.qb.attributes.throwAccuracy} THA / ${skill.qb.attributes.speed} SPD` },
+    { unit: 'Offensive Line (Pass Pro)', val: olPbk, detail: `Avg ${Math.round(olPbk)} PBK / ${Math.round(olRbk)} RBK` },
+    { unit: 'Wide Receivers', val: wrRte, detail: `${skill.wr1.name} (${skill.wr1.attributes.speed} SPD, ${skill.wr1.attributes.routeRunning} RTE) & ${skill.wr2.name}` },
+    { unit: 'Tight Ends', val: teRec, detail: `${skill.te1.name} (${formatHeight(skill.te1.heightInches)}, ${skill.te1.attributes.routeRunning} RTE, ${skill.te1.attributes.runBlock} RBK)` },
+    { unit: 'Backfield', val: ((skill.rb1.attributes.breakTackle ?? 75) + skill.rb1.attributes.speed) / 2, detail: `${skill.rb1.name} (${skill.rb1.weightLbs} lbs, ${skill.rb1.attributes.speed} SPD, ${skill.rb1.attributes.breakTackle} BTK)` },
+    { unit: 'Pass Rush Front', val: dlRush, detail: `${dLine[0]?.name || 'EDGE'} (${dLine[0]?.attributes.passRush} PMV / ${dLine[0]?.attributes.speed} SPD)` },
+    { unit: 'Cornerbacks', val: cbMan, detail: `${sec.cb1.name} (${sec.cb1.attributes.manCoverage} MCV) & ${sec.cb2.name} (${sec.cb2.attributes.manCoverage} MCV)` },
+    { unit: 'LB Coverage', val: lbCov, detail: `${lbs[0]?.name || 'LB'} (${lbs[0]?.attributes.zoneCoverage} ZCV / ${lbs[0]?.attributes.tackle} TKL)` },
+  ].sort((a, b) => b.val - a.val);
+
+  const strengths = scores.slice(0, 3).map(s => ({
+    unit: s.unit,
+    summary: `Strong unit (${Math.round(s.val)} avg key rating)`,
+    keyPlayers: s.detail,
+  }));
+
+  const weaknesses = scores.slice(-2).reverse().map(s => ({
+    unit: s.unit,
+    summary: `Area to protect / upgrade (${Math.round(s.val)} avg key rating)`,
+    keyPlayers: s.detail,
+  }));
+
+  let recommendedPhilosophy = 'Balanced 11 Personnel — lean into your QB and WR spacing with Cover 3 Sky.';
+  if (olRbk >= 85 && (skill.rb1.attributes.breakTackle ?? 75) >= 87) {
+    recommendedPhilosophy = 'Power Ground or Play Action Heavy out of 21/12 Personnel — leverage elite run blocking and tackle-breaking.';
+  } else if (wrRte >= 87 && (skill.qb.attributes.throwAccuracy ?? 76) >= 87) {
+    recommendedPhilosophy = 'Spread 11 Personnel (Air Raid / Quick West Coast) — attack with route-running precision and QB accuracy.';
+  } else if (olPbk < 79) {
+    recommendedPhilosophy = 'Quick West Coast or Condensed Protection — get the ball out fast to shield a vulnerable offensive line.';
+  }
+
+  return { strengths, weaknesses, recommendedPhilosophy };
 }

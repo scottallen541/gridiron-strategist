@@ -10,7 +10,14 @@ import {
   DEFAULT_SUB_STRATEGY_RULES
 } from '../data/maddenPlaybooks';
 import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
-import { getSkillPlayers, previewGameplanMatchups } from '../engine/matchupEngine';
+import {
+  OpponentThreat,
+  analyzeOpponentThreats,
+  getEligibleReceiverRoles,
+  getSkillPlayers,
+  previewGameplanMatchups,
+} from '../engine/matchupEngine';
+import { evaluateSchemeCoherence } from '../engine/schemeMatrix';
 import {
   Sliders,
   Plus,
@@ -25,7 +32,10 @@ import {
   Layers,
   Sparkles,
   Scale,
-  Shield
+  Shield,
+  AlertTriangle,
+  ShieldAlert,
+  CheckCircle2,
 } from 'lucide-react';
 
 interface GameplanViewProps {
@@ -59,7 +69,11 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
   const skill = getSkillPlayers(userTeam);
   const { rb1, rb2, wr1, wr2, te1, te2 } = skill;
 
-  // Read current touch targets from gameplan.skillTouches with defaults
+  const eligibleRoles = useMemo(
+    () => getEligibleReceiverRoles(gameplan.personnelPackage || '11 Personnel (1 TE, 1 RB, 3 WR)'),
+    [gameplan.personnelPackage]
+  );
+
   const getTouch = (playerId: string) =>
     gameplan.skillTouches?.find(t => t.playerId === playerId);
 
@@ -89,60 +103,12 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
     const nextRz = patch.redzoneTargetId ?? redzoneTargetId;
 
     const updatedTouches: SkillPlayerTouchTarget[] = [
-      {
-        playerId: rb1.id,
-        playerName: rb1.name,
-        position: 'RB',
-        depthOrder: 1,
-        overall: rb1.overall,
-        targetCarries: nextRb1,
-        redzonePriority: nextRz === rb1.id,
-      },
-      {
-        playerId: rb2.id,
-        playerName: rb2.name,
-        position: 'RB',
-        depthOrder: 2,
-        overall: rb2.overall,
-        targetCarries: nextRb2,
-        redzonePriority: nextRz === rb2.id,
-      },
-      {
-        playerId: wr1.id,
-        playerName: wr1.name,
-        position: 'WR',
-        depthOrder: 1,
-        overall: wr1.overall,
-        targetSharePercent: nextWr1,
-        redzonePriority: nextRz === wr1.id,
-      },
-      {
-        playerId: wr2.id,
-        playerName: wr2.name,
-        position: 'WR',
-        depthOrder: 2,
-        overall: wr2.overall,
-        targetSharePercent: nextWr2,
-        redzonePriority: nextRz === wr2.id,
-      },
-      {
-        playerId: te1.id,
-        playerName: te1.name,
-        position: 'TE',
-        depthOrder: 1,
-        overall: te1.overall,
-        targetSharePercent: nextTe1,
-        redzonePriority: nextRz === te1.id,
-      },
-      {
-        playerId: te2.id,
-        playerName: te2.name,
-        position: 'TE',
-        depthOrder: 2,
-        overall: te2.overall,
-        targetSharePercent: nextTe2,
-        redzonePriority: nextRz === te2.id,
-      },
+      { playerId: rb1.id, playerName: rb1.name, position: 'RB', depthOrder: 1, overall: rb1.overall, targetCarries: nextRb1, redzonePriority: nextRz === rb1.id },
+      { playerId: rb2.id, playerName: rb2.name, position: 'RB', depthOrder: 2, overall: rb2.overall, targetCarries: nextRb2, redzonePriority: nextRz === rb2.id },
+      { playerId: wr1.id, playerName: wr1.name, position: 'WR', depthOrder: 1, overall: wr1.overall, targetSharePercent: nextWr1, redzonePriority: nextRz === wr1.id },
+      { playerId: wr2.id, playerName: wr2.name, position: 'WR', depthOrder: 2, overall: wr2.overall, targetSharePercent: nextWr2, redzonePriority: nextRz === wr2.id },
+      { playerId: te1.id, playerName: te1.name, position: 'TE', depthOrder: 1, overall: te1.overall, targetSharePercent: nextTe1, redzonePriority: nextRz === te1.id },
+      { playerId: te2.id, playerName: te2.name, position: 'TE', depthOrder: 2, overall: te2.overall, targetSharePercent: nextTe2, redzonePriority: nextRz === te2.id },
     ];
 
     onUpdateGameplan({
@@ -163,6 +129,19 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
     onUpdateGameplan({
       ...gameplan,
       activeSubStrategyRuleIds: updatedIds,
+    });
+  };
+
+  const applyThreatMitigation = (threat: OpponentThreat) => {
+    const { enableRuleId, ...gpPatch } = threat.applyPatch;
+    const updatedRules =
+      enableRuleId && !activeRuleIds.includes(enableRuleId)
+        ? [...activeRuleIds, enableRuleId]
+        : activeRuleIds;
+    onUpdateGameplan({
+      ...gameplan,
+      ...gpPatch,
+      activeSubStrategyRuleIds: updatedRules,
     });
   };
 
@@ -198,12 +177,22 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
   const currentDefPb = MADDEN_DEFENSIVE_PLAYBOOKS.find(p => p.id === gameplan.defensivePlaybookId) || MADDEN_DEFENSIVE_PLAYBOOKS[0];
   const installedCount = gameplan.installedPlays.length;
 
-  // Live Matchup Advantage Preview (updates dynamically as strategy changes!)
+  // Live Matchup Advantage Preview, Scheme Diagnostics, and Opponent Threats
   const liveMatchups = useMemo(
     () => previewGameplanMatchups(userTeam, opponentTeam, gameplan),
     [userTeam, opponentTeam, gameplan]
   );
+  const schemeCoherence = useMemo(
+    () => evaluateSchemeCoherence(gameplan, userTeam),
+    [gameplan, userTeam]
+  );
+  const opponentThreats = useMemo(
+    () => analyzeOpponentThreats(userTeam, opponentTeam, gameplan),
+    [userTeam, opponentTeam, gameplan]
+  );
+
   const favorableCount = liveMatchups.filter(m => m.edge >= 2.0).length;
+  const conflictCount = schemeCoherence.diagnostics.filter(d => d.severity === 'conflict').length;
 
   return (
     <div className="space-y-6 pb-12">
@@ -221,12 +210,19 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
             Custom Gameplan & Matchup Lab
           </h2>
           <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            Build a strategy that tilts 1-on-1 attribute and size matchups in your favor. Every snap resolves on detailed ratings (speed, route running, coverage, blocking, pass rush) plus subtle height/weight physics.
+            Build a coherent scheme that tilts attribute and size matchups in your favor—and neutralize the opponent’s biggest advantages before kickoff.
           </p>
         </div>
 
-        <div className="flex items-center gap-4">
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl px-4 py-2.5 text-center">
+        <div className="flex items-center gap-3">
+          {conflictCount > 0 && (
+            <div className="bg-rose-950/60 border border-rose-500/60 rounded-xl px-3.5 py-2 text-center">
+              <div className="text-[10px] uppercase font-bold text-rose-300">Scheme Conflicts</div>
+              <div className="text-xl font-black text-rose-400">{conflictCount}</div>
+            </div>
+          )}
+
+          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl px-4 py-2 text-center">
             <div className="text-[10px] uppercase font-bold text-slate-400">Favorable Matchups</div>
             <div className={`text-xl font-black ${favorableCount >= 4 ? 'text-emerald-400' : favorableCount >= 2 ? 'text-amber-400' : 'text-rose-400'}`}>
               {favorableCount} / {liveMatchups.length}
@@ -243,6 +239,122 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         </div>
       </div>
 
+      {/* SCHEME COHERENCE & CONFLICT DIAGNOSTICS */}
+      {schemeCoherence.diagnostics.length > 0 && (
+        <div className="space-y-2">
+          {schemeCoherence.diagnostics.map(diag => (
+            <div
+              key={diag.id}
+              className={`p-3.5 rounded-xl border text-xs flex items-start gap-3 shadow ${
+                diag.severity === 'conflict'
+                  ? 'bg-rose-950/50 border-rose-500/70 text-rose-100'
+                  : diag.severity === 'warning'
+                    ? 'bg-amber-950/40 border-amber-500/60 text-amber-100'
+                    : 'bg-emerald-950/40 border-emerald-500/60 text-emerald-100'
+              }`}
+            >
+              {diag.severity === 'synergy' ? (
+                <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+              ) : (
+                <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${diag.severity === 'conflict' ? 'text-rose-400' : 'text-amber-400'}`} />
+              )}
+              <div className="flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-black">{diag.title}</span>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-black/30">
+                    {diag.impactSummary}
+                  </span>
+                </div>
+                <p className="text-[11px] opacity-90 mt-0.5 leading-relaxed">{diag.detail}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* NEW PANEL: OPPONENT MATCHUP ADVANTAGES & HOW TO MINIMIZE THEM */}
+      <div className="bg-slate-900 border border-rose-900/50 rounded-2xl p-5 shadow-lg space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-400" />
+              <span>Opponent Matchup Advantages & How to Minimize Them</span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Where {opponentTeam.name} holds an edge over {userTeam.name}—and how to adjust your scheme to limit the damage.
+            </p>
+          </div>
+          <span className="text-[11px] font-bold text-rose-300 bg-rose-950/60 border border-rose-800/60 px-3 py-1 rounded-lg">
+            {opponentThreats.filter(t => !t.isMitigated).length} Active Threat(s)
+          </span>
+        </div>
+
+        {opponentThreats.length === 0 ? (
+          <div className="bg-emerald-950/30 border border-emerald-800/50 rounded-xl p-4 text-xs text-emerald-300 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>No major opponent matchup advantages detected under your current gameplan!</span>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {opponentThreats.map(threat => (
+              <div
+                key={threat.id}
+                className={`rounded-xl p-4 border space-y-2.5 transition-all ${
+                  threat.isMitigated
+                    ? 'bg-emerald-950/20 border-emerald-700/50'
+                    : threat.severity === 'Critical'
+                      ? 'bg-rose-950/30 border-rose-500/60'
+                      : 'bg-amber-950/20 border-amber-700/50'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{threat.side}</span>
+                    <h4 className="text-sm font-black text-white">{threat.title}</h4>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {threat.isMitigated ? (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                        MITIGATED ({threat.currentThreatEdge.toFixed(1)} vs {threat.rawThreatEdge.toFixed(1)} raw)
+                      </span>
+                    ) : (
+                      <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${
+                        threat.severity === 'Critical'
+                          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                          : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      }`}>
+                        OPP EDGE +{threat.currentThreatEdge.toFixed(1)} ({threat.severity})
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="text-[11px] bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
+                  <div className="text-rose-300"><strong className="text-slate-500 mr-1">THEIR EDGE:</strong>{threat.oppWeaponLabel}</div>
+                  <div className="text-slate-300"><strong className="text-slate-500 mr-1">OUR SPOT:</strong>{threat.ourVulnerabilityLabel}</div>
+                </div>
+
+                <div className="text-xs text-slate-300 leading-relaxed">
+                  <strong className="text-amber-300">How to Minimize:</strong> {threat.mitigationAdvice}
+                </div>
+
+                {!threat.isMitigated && (
+                  <div className="pt-1">
+                    <button
+                      onClick={() => applyThreatMitigation(threat)}
+                      className="text-xs font-black bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-lg transition-all shadow cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Shield className="w-3.5 h-3.5" />
+                      <span>Apply Counter: {threat.applyLabel}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* LIVE MATCHUP ADVANTAGE PREVIEW */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -252,11 +364,11 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               <span>Live Projected Matchup Board ({userTeam.abbreviation} vs. {opponentTeam.abbreviation})</span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Adjust your personnel, alignment, tempo, coverage, and sub-rules below to test how your roster's actual ratings match up against {opponentTeam.name}.
+              Reflects both teams' actual ratings, size physics, personnel eligibility, and coverage-vs-offense counters.
             </p>
           </div>
           <span className="text-[11px] font-bold text-slate-400 bg-slate-800 border border-slate-700 px-3 py-1 rounded-lg">
-            Attribute + Biometric Resolution (No OVR Shortcuts)
+            Symmetric AI Counter-Planning Active
           </span>
         </div>
 
@@ -305,7 +417,6 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Offensive Playbook Selector */}
           <div className="bg-slate-800/70 border border-slate-700/70 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Offensive Playbook</span>
@@ -313,36 +424,20 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 {currentOffPb.coordinatorTree}
               </span>
             </div>
-
             <select
               value={gameplan.offensivePlaybookId || 'pb_kc'}
               onChange={(e) => handleStrategyChange('offensivePlaybookId', e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-extrabold focus:outline-none focus:border-blue-500"
             >
               {MADDEN_OFFENSIVE_PLAYBOOKS.map(pb => (
-                <option key={pb.id} value={pb.id}>
-                  {pb.playbookName} — {pb.primaryPersonnel}
-                </option>
+                <option key={pb.id} value={pb.id}>{pb.playbookName} — {pb.primaryPersonnel}</option>
               ))}
             </select>
-
             <div className="text-xs text-slate-300 leading-relaxed bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
               {currentOffPb.description}
             </div>
-
-            <div className="space-y-1">
-              <div className="text-[11px] font-bold text-slate-400">Key Formations:</div>
-              <div className="flex flex-wrap gap-1">
-                {currentOffPb.keyFormations.map((f, i) => (
-                  <span key={i} className="text-[10px] font-semibold bg-slate-900 px-2 py-0.5 rounded text-slate-300 border border-slate-700">
-                    {f}
-                  </span>
-                ))}
-              </div>
-            </div>
           </div>
 
-          {/* Defensive Playbook Selector */}
           <div className="bg-slate-800/70 border border-slate-700/70 rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Defensive Playbook</span>
@@ -350,32 +445,17 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 {currentDefPb.coordinatorTree}
               </span>
             </div>
-
             <select
               value={gameplan.defensivePlaybookId || 'def_pb_43'}
               onChange={(e) => handleStrategyChange('defensivePlaybookId', e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-extrabold focus:outline-none focus:border-blue-500"
             >
               {MADDEN_DEFENSIVE_PLAYBOOKS.map(pb => (
-                <option key={pb.id} value={pb.id}>
-                  {pb.playbookName}
-                </option>
+                <option key={pb.id} value={pb.id}>{pb.playbookName}</option>
               ))}
             </select>
-
             <div className="text-xs text-slate-300 leading-relaxed bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
               {currentDefPb.description}
-            </div>
-
-            <div className="space-y-1">
-              <div className="text-[11px] font-bold text-slate-400">Base & Sub Formations:</div>
-              <div className="flex flex-wrap gap-1">
-                {currentDefPb.keyFormations.map((f, i) => (
-                  <span key={i} className="text-[10px] font-semibold bg-slate-900 px-2 py-0.5 rounded text-slate-300 border border-slate-700">
-                    {f}
-                  </span>
-                ))}
-              </div>
             </div>
           </div>
         </div>
@@ -389,12 +469,11 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
             <span>Personnel, Alignment, Tempo & Defensive Shell</span>
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Combine personnel packages, formation alignment, and tempo to dictate which defenders end up across from your playmakers.
+            Your choices interact directly: conflicting combinations (such as heavy blitzes inside zone shells or Air Raid out of 13 Personnel) carry steep execution penalties.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Personnel Package Selector */}
           <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
             <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-blue-400" />
@@ -413,11 +492,10 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               <option value="10 Personnel (0 TE, 1 RB, 4 WR)">10 Personnel (0 TE, 1 RB, 4 WR)</option>
             </select>
             <p className="text-[11px] text-slate-400 leading-tight">
-              Heavy sets invite Base LBs; light sets invite Nickel/Dime DBs. Pair with alignment & tempo to create personnel conflicts.
+              Determines exactly which skill players are on the field—and what defensive package (Base/Nickel/Dime) responds.
             </p>
           </div>
 
-          {/* Formation Alignment Selector */}
           <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
             <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
               <Sliders className="w-3.5 h-3.5 text-emerald-400" />
@@ -430,14 +508,13 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
             >
               <option value="Balanced">Balanced Splits</option>
               <option value="Condensed / Heavy Box">Condensed / Heavy Box (Extra Blocking)</option>
-              <option value="Spread / Empty">Spread / Empty (Wide Space & Isolation)</option>
+              <option value="Spread / Empty">Spread / Empty (5-Man Pro, Wide Space)</option>
             </select>
             <p className="text-[11px] text-slate-400 leading-tight">
-              Condensed strengthens pass/run blocking; Spread widens throwing lanes and stresses slower defenders in open space.
+              Condensed adds TE chip help & run leverage; Spread removes pass-pro chips to widen throwing windows.
             </p>
           </div>
 
-          {/* Tempo Selector */}
           <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
             <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
               <FastForward className="w-3.5 h-3.5 text-amber-400" />
@@ -454,13 +531,12 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               <option value="Chew Clock (Ground Control)">Chew Clock — Ball Control</option>
             </select>
             <p className="text-[11px] text-slate-400 leading-tight">
-              Faster tempo limits defensive substitutions and taxes defensive fatigue late in drives; Chew Clock maximizes time of possession.
+              No-huddle locks the defense in its previous personnel shell; Chew Clock drains clock and protects a lead.
             </p>
           </div>
         </div>
 
-        {/* Offensive Style & Defensive Directives */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-1">
           <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
             <label className="text-xs font-bold text-slate-300 block">Offensive Philosophy:</label>
             <select
@@ -469,28 +545,28 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
             >
               <option value="Balanced">Balanced Attack</option>
-              <option value="Power Ground">Power Ground (+Run Volume)</option>
-              <option value="Play Action Heavy">Play Action Heavy (+Pass Pro Bonus)</option>
-              <option value="Quick West Coast">Quick West Coast</option>
-              <option value="Air Raid">Air Raid (+Pass Volume)</option>
+              <option value="Power Ground">Power Ground (Beats 2-High)</option>
+              <option value="Play Action Heavy">Play Action Heavy (Beats Cover 2)</option>
+              <option value="Quick West Coast">Quick West Coast (Beats Blitzes)</option>
+              <option value="Air Raid">Air Raid (Beats Cover 3/Man)</option>
             </select>
           </div>
 
           <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
             <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5 text-sky-400" />
-              <span>Primary Defensive Coverage:</span>
+              <span>Primary Coverage:</span>
             </label>
             <select
               value={gameplan.defensivePrimaryCoverage}
               onChange={(e) => handleStrategyChange('defensivePrimaryCoverage', e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
             >
-              <option value="Cover 3 Sky">Cover 3 Sky (Zone)</option>
-              <option value="Cover 2 Zone">Cover 2 Zone (Zone)</option>
-              <option value="Cover 4 Quarters">Cover 4 Quarters (Zone Match)</option>
-              <option value="Cover 1 Man">Cover 1 Man (Press Man)</option>
-              <option value="Cover 0 All-Out">Cover 0 All-Out (Zero Man)</option>
+              <option value="Cover 3 Sky">Cover 3 Sky (8-Man Box / 3-Deep)</option>
+              <option value="Cover 2 Zone">Cover 2 Zone (Kills Quick Game)</option>
+              <option value="Cover 4 Quarters">Cover 4 Quarters (Stops Deep Shots)</option>
+              <option value="Cover 1 Man">Cover 1 Man (Tight Man + Box)</option>
+              <option value="Cover 0 All-Out">Cover 0 All-Out (Zero Deep Help)</option>
             </select>
           </div>
 
@@ -501,11 +577,26 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               onChange={(e) => handleStrategyChange('defensiveBlitzRate', e.target.value)}
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
             >
-              <option value="Conservative (15%)">Conservative (15%)</option>
+              <option value="Conservative (15%)">Conservative (15% — 7 Drop)</option>
               <option value="Balanced (30%)">Balanced (30%)</option>
               <option value="Aggressive (45%)">Aggressive (45%)</option>
-              <option value="House Blitz (60%)">House Blitz (60%)</option>
+              <option value="House Blitz (60%)">House Blitz (60% — Man Only!)</option>
             </select>
+          </div>
+
+          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 flex flex-col justify-center">
+            <label className="flex items-center gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={gameplan.stopTheRunPriority}
+                onChange={(e) => handleStrategyChange('stopTheRunPriority', e.target.checked)}
+                className="accent-blue-500 w-4 h-4"
+              />
+              <div className="text-xs">
+                <div className="font-bold text-white">Stop-the-Run Box Focus</div>
+                <div className="text-[10px] text-slate-400">Adds +3.2 run-fit leverage on early downs.</div>
+              </div>
+            </label>
           </div>
         </div>
 
@@ -530,9 +621,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1 gap-2">
-                    <span className="font-extrabold text-sm text-white flex items-center gap-2">
-                      {rule.name}
-                    </span>
+                    <span className="font-extrabold text-sm text-white">{rule.name}</span>
                     <span className={`text-[10px] font-black px-2 py-0.5 rounded shrink-0 ${
                       isActive ? 'bg-amber-500 text-slate-950' : 'bg-slate-700 text-slate-400'
                     }`}>
@@ -560,19 +649,17 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
             <span>Skill Position Target Touches Calibration</span>
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Funnel touches directly toward players with the strongest attribute and size edges against this week's defense.
+            Only players eligible in your selected personnel package can receive targets. Force-feeding any single player (&gt;36% share) makes your passing attack predictable.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Backfield Workload */}
           <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-4">
             <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-amber-400" />
               <span>Backfield Carry Distribution</span>
             </h4>
 
-            {/* RB1 */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs gap-2">
                 <div>
@@ -593,7 +680,6 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               />
             </div>
 
-            {/* RB2 */}
             <div className="space-y-1.5 pt-2 border-t border-slate-700/50">
               <div className="flex items-center justify-between text-xs gap-2">
                 <div>
@@ -615,7 +701,6 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
             </div>
           </div>
 
-          {/* Passing Target Distribution */}
           <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-4">
             <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
               <PieChart className="w-3.5 h-3.5 text-blue-400" />
@@ -629,7 +714,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   <div>
                     <span className="font-bold text-white">WR1: {wr1.name}</span>
                     <span className="text-[10px] text-slate-400 ml-1.5">
-                      {formatHeight(wr1.heightInches)}, {wr1.weightLbs} lbs • {wr1.attributes.speed} SPD / {wr1.attributes.routeRunning} RTE
+                      {formatHeight(wr1.heightInches)}, {wr1.attributes.speed} SPD / {wr1.attributes.routeRunning} RTE
                     </span>
                   </div>
                   <span className="text-blue-400 font-black shrink-0">{wr1Share}%</span>
@@ -645,12 +730,17 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               </div>
 
               {/* WR2 */}
-              <div>
+              <div className={eligibleRoles.includes('WR2') ? '' : 'opacity-45'}>
                 <div className="flex items-center justify-between text-xs mb-1 gap-2">
                   <div>
                     <span className="font-bold text-white">WR2: {wr2.name}</span>
+                    {!eligibleRoles.includes('WR2') && (
+                      <span className="text-[9px] font-black uppercase ml-1.5 px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800">
+                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} Pers.)
+                      </span>
+                    )}
                     <span className="text-[10px] text-slate-400 ml-1.5">
-                      {formatHeight(wr2.heightInches)}, {wr2.weightLbs} lbs • {wr2.attributes.speed} SPD / {wr2.attributes.routeRunning} RTE
+                      {formatHeight(wr2.heightInches)}, {wr2.attributes.speed} SPD / {wr2.attributes.routeRunning} RTE
                     </span>
                   </div>
                   <span className="text-blue-400 font-black shrink-0">{wr2Share}%</span>
@@ -659,6 +749,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   type="range"
                   min="5"
                   max="35"
+                  disabled={!eligibleRoles.includes('WR2')}
                   value={wr2Share}
                   onChange={(e) => updateTouchTargets({ wr2Share: Number(e.target.value) })}
                   className="w-full accent-blue-500 cursor-pointer"
@@ -666,12 +757,17 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               </div>
 
               {/* TE1 */}
-              <div>
+              <div className={eligibleRoles.includes('TE1') ? '' : 'opacity-45'}>
                 <div className="flex items-center justify-between text-xs mb-1 gap-2">
                   <div>
                     <span className="font-bold text-white">TE1: {te1.name}</span>
+                    {!eligibleRoles.includes('TE1') && (
+                      <span className="text-[9px] font-black uppercase ml-1.5 px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800">
+                        OFF FIELD (10 Pers.)
+                      </span>
+                    )}
                     <span className="text-[10px] text-slate-400 ml-1.5">
-                      {formatHeight(te1.heightInches)}, {te1.weightLbs} lbs • {te1.attributes.speed} SPD / {te1.attributes.routeRunning} RTE / {te1.attributes.runBlock} RBK
+                      {formatHeight(te1.heightInches)}, {te1.attributes.speed} SPD / {te1.attributes.routeRunning} RTE
                     </span>
                   </div>
                   <span className="text-blue-400 font-black shrink-0">{te1Share}%</span>
@@ -680,6 +776,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   type="range"
                   min="5"
                   max="35"
+                  disabled={!eligibleRoles.includes('TE1')}
                   value={te1Share}
                   onChange={(e) => updateTouchTargets({ te1Share: Number(e.target.value) })}
                   className="w-full accent-blue-500 cursor-pointer"
@@ -687,12 +784,17 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               </div>
 
               {/* TE2 */}
-              <div>
+              <div className={eligibleRoles.includes('TE2') ? '' : 'opacity-45'}>
                 <div className="flex items-center justify-between text-xs mb-1 gap-2">
                   <div>
                     <span className="font-bold text-slate-200">TE2: {te2.name}</span>
+                    {!eligibleRoles.includes('TE2') && (
+                      <span className="text-[9px] font-black uppercase ml-1.5 px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} Pers.)
+                      </span>
+                    )}
                     <span className="text-[10px] text-slate-400 ml-1.5">
-                      {formatHeight(te2.heightInches)}, {te2.weightLbs} lbs • {te2.attributes.speed} SPD / {te2.attributes.routeRunning} RTE
+                      {formatHeight(te2.heightInches)}, {te2.attributes.speed} SPD / {te2.attributes.routeRunning} RTE
                     </span>
                   </div>
                   <span className="text-slate-300 font-black shrink-0">{te2Share}%</span>
@@ -700,7 +802,8 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 <input
                   type="range"
                   min="0"
-                  max="30"
+                  max="40"
+                  disabled={!eligibleRoles.includes('TE2')}
                   value={te2Share}
                   onChange={(e) => updateTouchTargets({ te2Share: Number(e.target.value) })}
                   className="w-full accent-slate-400 cursor-pointer"
@@ -708,7 +811,6 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               </div>
             </div>
 
-            {/* Red Zone Priority Target */}
             <div className="pt-2 border-t border-slate-700/50">
               <label className="text-xs font-bold text-slate-300 block mb-1">
                 Red Zone Goal-Line Priority Target:
@@ -732,16 +834,14 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
       {/* SECTION 4: WEEKLY INSTALL PLAYS */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                <Zap className="w-4 h-4 text-amber-400 fill-amber-400" />
-                <span>Weekly Install Counter Plays</span>
-              </h3>
-              <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
-                {installedCount} of {maxSlots} Slots Used
-              </span>
-            </div>
+          <div className="flex items-center gap-2">
+            <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+              <Zap className="w-4 h-4 text-amber-400 fill-amber-400" />
+              <span>Weekly Install Counter Plays</span>
+            </h3>
+            <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
+              {installedCount} of {maxSlots} Slots Used
+            </span>
           </div>
 
           {maxSlots < 5 && (
@@ -806,9 +906,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                     </div>
                     <div className="text-sm font-extrabold text-white">{play.name}</div>
                     <div className="text-xs text-slate-300 mt-1">{play.description}</div>
-                    <div className="text-xs text-amber-300 font-semibold mt-1.5">
-                      {play.bonusEffect}
-                    </div>
+                    <div className="text-xs text-amber-300 font-semibold mt-1.5">{play.bonusEffect}</div>
                   </div>
 
                   <button
