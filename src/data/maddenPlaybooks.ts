@@ -1,0 +1,382 @@
+import { MaddenPlaybook, SubStrategyRule } from '../types/strategy';
+
+export const MADDEN_OFFENSIVE_PLAYBOOKS: MaddenPlaybook[] = [
+  {
+    id: 'pb_kc',
+    teamName: 'Kansas City Chiefs',
+    playbookName: 'KC Chiefs (Andy Reid)',
+    coordinatorTree: 'Andy Reid Tree',
+    type: 'Offense',
+    primaryPersonnel: '11 Personnel (1 TE, 1 RB, 3 WR)',
+    favoredTempo: 'Balanced',
+    keyFormations: [
+      'Gun Bunch',
+      'Gun Trips TE',
+      'Gun Spread Y-Flex',
+      'Singleback Deuce Close',
+      'Pistol Wing Tight',
+      'Empty Trey Stack'
+    ],
+    signaturePlays: [
+      'Mesh Rail',
+      'PA Deep In',
+      'TE Shovel Screen Trap',
+      'Bunch Flanker Drive',
+      'Wasp Deep Cross'
+    ],
+    description: 'Space-and-pace West Coast spread blending Gun Bunch spacing, pre-snap jet motion, creative screens, and versatile multi-TE/WR alignment shifts.',
+    maddenStrengths: [
+      'Elite Gun Bunch spacing against both zone and man',
+      'Motion-driven leverage creates free releases for quick receivers',
+      'Creative shovel & delay screens punish aggressive blitzes'
+    ]
+  },
+  {
+    id: 'pb_bal',
+    teamName: 'Baltimore Ravens',
+    playbookName: 'Baltimore Ravens (Todd Monken)',
+    coordinatorTree: 'Todd Monken Spread Option',
+    type: 'Offense',
+    primaryPersonnel: '12 Personnel (2 TE, 1 RB, 2 WR)',
+    favoredTempo: 'Balanced',
+    keyFormations: [
+      'Pistol Strong',
+      'Pistol Ace Twins',
+      'Gun Heavy Read Option',
+      'Singleback Wing Tight Z',
+      'Gun Spread Y-Slot',
+      'Gun Heavy QB Power'
+    ],
+    signaturePlays: [
+      'Inverted Veer Option',
+      'Dual TE Crossing Flood',
+      'PA Bootleg Sail',
+      'Counter Bash',
+      'Pistol Seam Divide'
+    ],
+    description: 'Physical Pistol & spread-option attack combining downhill power rushing, mobile QB stress, and multi-tight-end vertical play-action seams.',
+    maddenStrengths: [
+      'Dual-threat QB run-pass conflict puts edge defenders in a bind',
+      'Heavy personnel invites base fronts that versatile pass-catchers can test in space',
+      'Downhill power run sets up explosive vertical play-action'
+    ]
+  },
+  {
+    id: 'pb_sf',
+    teamName: 'San Francisco 49ers',
+    playbookName: 'San Francisco 49ers (Kyle Shanahan)',
+    coordinatorTree: 'Kyle Shanahan Outside Zone Tree',
+    type: 'Offense',
+    primaryPersonnel: '21 Personnel (1 TE, 2 RB, 2 WR)',
+    favoredTempo: 'Balanced',
+    keyFormations: [
+      'I-Form Pro',
+      'Singleback Wing Pair',
+      'Gun Split Close',
+      '21 Personnel Heavy Pro',
+      'Pistol Fullback Lead',
+      'Gun Ace Slot'
+    ],
+    signaturePlays: [
+      'Outside Zone Stretch',
+      'Naked Play-Action Boot',
+      'Jet Sweep Orbit',
+      'Split Close Wheel Corner',
+      'PA Post Shot off Heavy Look'
+    ],
+    description: 'Outside-zone foundation and horizontal eye discipline. Punishes defenses that over-pursue the stretch run with naked bootlegs and crossing routes.',
+    maddenStrengths: [
+      'High-efficiency outside zone blocking angles',
+      'Massive intermediate voids behind over-pursuing linebackers',
+      'Physical perimeter blocking unlocks YAC monsters'
+    ]
+  },
+  {
+    id: 'pb_det',
+    teamName: 'Detroit Lions',
+    playbookName: 'Detroit Lions (Ben Johnson)',
+    coordinatorTree: 'Ben Johnson Creative Hybrid',
+    type: 'Offense',
+    primaryPersonnel: '12 Personnel (2 TE, 1 RB, 2 WR)',
+    favoredTempo: 'Balanced',
+    keyFormations: [
+      'Under Center Duo',
+      'Singleback Ace Tight',
+      'Gun Bunch Open',
+      'I-Form Tight Power',
+      'Gun Trips Over',
+      'Empty Y-Sticks'
+    ],
+    signaturePlays: [
+      'Power G-Lead Smash',
+      'PA Deep Crossing Over',
+      'Double Back Screen',
+      'Seam Choice',
+      'Play-Action Leak'
+    ],
+    description: 'Smashmouth gap-scheme running paired with surgical intermediate dig/over concepts and explosive early-down play-action.',
+    maddenStrengths: [
+      'Dominant interior offensive line duo & power schemes',
+      'Chunk plays on early-down play action against loaded boxes',
+      'Dual-backfield thunder-and-lightning versatility'
+    ]
+  },
+  {
+    id: 'pb_phi',
+    teamName: 'Philadelphia Eagles',
+    playbookName: 'Philadelphia Eagles (Kellen Moore)',
+    coordinatorTree: 'Modern RPO Spread',
+    type: 'Offense',
+    primaryPersonnel: '11 Personnel (1 TE, 1 RB, 3 WR)',
+    favoredTempo: 'Up-Tempo (Hurry-Up)',
+    keyFormations: [
+      'Gun Trips TE',
+      'Gun Spread RPO',
+      'Gun Doubles Y-Off',
+      'Singleback Bunch',
+      'Goal Line Heavy',
+      'Empty Gun 5-Wide'
+    ],
+    signaturePlays: [
+      'RPO Alert Glance',
+      'Outside Zone Cutback',
+      'QB Power Sneak',
+      'Red Zone Boundary Fade',
+      'Vertical Slot Choice'
+    ],
+    description: 'Dynamic RPO system combining physical between-the-tackles running with boundary 1-on-1 size mismatches and up-tempo pressure.',
+    maddenStrengths: [
+      'Strong short-yardage conversion rates with physical trenches',
+      'RPO reads neutralize aggressive edge and overhang defenders',
+      'Boundary isolation routes maximize tall, physical wideouts'
+    ]
+  },
+  {
+    id: 'pb_mia',
+    teamName: 'Miami Dolphins',
+    playbookName: 'Miami Dolphins (Mike McDaniel)',
+    coordinatorTree: 'Shanahan Track Speed Tree',
+    type: 'Offense',
+    primaryPersonnel: '21 Personnel (1 TE, 2 RB, 2 WR)',
+    favoredTempo: 'Up-Tempo (Hurry-Up)',
+    keyFormations: [
+      'Gun Deuce Close',
+      'Pistol Trips',
+      '21 Personnel Orbit Motion',
+      'Gun Bunch Speed',
+      'Singleback Spread Y',
+      'Gun Split Slot'
+    ],
+    signaturePlays: [
+      'Cheat Motion Flanker Drive',
+      'Track Speed Perimeter Toss',
+      'Wheel Route Iso',
+      'PA Deep Boundary Over',
+      'Quick Pitch Option'
+    ],
+    description: 'Pre-snap cheat motion and blinding perimeter speed that stretches coverage horizontally and stresses slower defenders in space.',
+    maddenStrengths: [
+      'Pre-snap motion disrupts press-man coverage assignments',
+      'High run-after-catch explosive upside for elite speedsters',
+      'Horizontal perimeter speed taxes slow linebackers and edges'
+    ]
+  },
+  {
+    id: 'pb_buf',
+    teamName: 'Buffalo Bills',
+    playbookName: 'Buffalo Bills (Joe Brady)',
+    coordinatorTree: 'Joe Brady Spread Hybrid',
+    type: 'Offense',
+    primaryPersonnel: '11 Personnel (1 TE, 1 RB, 3 WR)',
+    favoredTempo: 'Balanced',
+    keyFormations: [
+      'Gun Trips TE Spread',
+      'Gun Empty Base',
+      'Singleback Jumbo',
+      'Pistol Spread Y',
+      'Gun Bunch Quads',
+      'Goal Line Heavy 13'
+    ],
+    signaturePlays: [
+      'High-Low Seam Divide',
+      'QB Power Sweep',
+      'Bunch Deep Levels',
+      'Empty Spacing Quick In',
+      'Play-Action Post Wheel'
+    ],
+    description: 'Vertical spread attack built around arm talent, scramble drill pressure, quick spacing rhythm, and physical short-yardage packages.',
+    maddenStrengths: [
+      'Deep vertical shots leverage strong-armed quarterbacks',
+      'Scramble threat punishes man coverage with backs turned',
+      'Balanced mix of spread spacing and heavy short-yardage sets'
+    ]
+  },
+  {
+    id: 'pb_custom',
+    teamName: 'Madden Hybrid',
+    playbookName: 'Madden Custom Multiple',
+    coordinatorTree: 'Custom Multiple',
+    type: 'Offense',
+    primaryPersonnel: '11 Personnel (1 TE, 1 RB, 3 WR)',
+    favoredTempo: 'Balanced',
+    keyFormations: [
+      'Gun Bunch',
+      'Gun Empty Spread',
+      'Singleback Wing Pair',
+      'Gun Trips TE',
+      'Pistol Strong',
+      'Under Center Duo'
+    ],
+    signaturePlays: [
+      'Mesh Rail Over',
+      'Outside Zone Stretch',
+      'RPO Alert Glance',
+      'PA Deep Post Bomb',
+      'Power G-Lead'
+    ],
+    description: 'A balanced multiple playbook designed as a blank canvas—tailor your personnel, alignment, tempo, and sub-rules to match the exact strengths of your roster.',
+    maddenStrengths: [
+      'Supports every personnel grouping from 10 to 22/13 seamlessly',
+      'Clean audibles between condensed run looks and empty spread',
+      'Adapts week-to-week to exploit opponent personnel weaknesses'
+    ]
+  }
+];
+
+export const MADDEN_DEFENSIVE_PLAYBOOKS: MaddenPlaybook[] = [
+  {
+    id: 'def_pb_43',
+    teamName: 'Multiple 4-3',
+    playbookName: '4-3 Multiple (Base & Sub)',
+    coordinatorTree: 'Steve Spagnuolo / Nick Sorensen',
+    type: 'Defense',
+    primaryPersonnel: '11 Personnel (1 TE, 1 RB, 3 WR)',
+    favoredTempo: 'Balanced',
+    keyFormations: ['Base 4-3 Over', 'Base 4-3 Under', 'Nickel 4-2-5', 'Dime 4-1-6', 'Dollar 3-2-6'],
+    signaturePlays: ['Cover 3 Sky', 'Cover 2 Invert', 'Nickel Overload Blitz', 'Mid Blitz 0', 'Tampa 2 Zone'],
+    description: 'Versatile 4-man front that transitions smoothly from stopping the run on early downs to exotic blitz packages from Nickel and Dime.',
+    maddenStrengths: ['Stout 4-man defensive line rush', 'Clean transitions to Nickel coverage', 'Exotic 3rd-down blitz packages']
+  },
+  {
+    id: 'def_pb_34',
+    teamName: 'Multiple 3-4',
+    playbookName: '3-4 Multiple (Odd Front)',
+    coordinatorTree: 'Todd Bowles / Brian Flores',
+    type: 'Defense',
+    primaryPersonnel: '12 Personnel (2 TE, 1 RB, 2 WR)',
+    favoredTempo: 'Balanced',
+    keyFormations: ['3-4 Odd', '3-4 Under', '3-4 Bear', 'Nickel 3-3-5 Sam', 'Big Dime 2-3-6'],
+    signaturePlays: ['Pinch A-Gap Blitz', 'Cover 1 Robber Press', 'Cover 4 Palms', 'Fire Zone 3-Deep', 'Safety Crash 0'],
+    description: 'Heavy 3-man line that clogs interior running lanes while sending unpredictable pressure from stand-up edge rushers and inside linebackers.',
+    maddenStrengths: ['Shuts down inside runs with heavy two-gapping fronts', 'Unpredictable blitz angles from OLBs', 'Physical press man coverage']
+  },
+  {
+    id: 'def_pb_quarters',
+    teamName: 'Match Quarters',
+    playbookName: 'Vic Fangio 2-High Match',
+    coordinatorTree: 'Vic Fangio Defensive Tree',
+    type: 'Defense',
+    primaryPersonnel: '11 Personnel (1 TE, 1 RB, 3 WR)',
+    favoredTempo: 'Balanced',
+    keyFormations: ['Nickel 4-2-5 Over', 'Dime Normal', 'Base 3-4 Quarters', 'Big Nickel 3-Safety', 'Dollar Sugar'],
+    signaturePlays: ['Quarters Match', 'Cover 6 Invert', 'Cover 8 Split Field', 'Simulated 4-Man Rush', 'Bracket WR1 Match'],
+    description: 'Two-high safety disguise that limits explosive deep plays while matching intermediate routes using defender awareness and zone instincts.',
+    maddenStrengths: ['Limits deep post and crosser explosives', 'Safeties cap vertical speed mismatches', 'Disciplined zone assignment integrity']
+  },
+  {
+    id: 'def_pb_macdonald',
+    teamName: 'Disguised Sim Pressures',
+    playbookName: 'Macdonald Chaos Disguise',
+    coordinatorTree: 'Mike Macdonald Tree',
+    type: 'Defense',
+    primaryPersonnel: '11 Personnel (1 TE, 1 RB, 3 WR)',
+    favoredTempo: 'Up-Tempo (Hurry-Up)',
+    keyFormations: ['Mug 3-3-5', 'Disguised Sugar Nickel', 'Overload Dime', '3-2-6 Spinner', 'Cover 0 House'],
+    signaturePlays: ['Double A-Gap Sim Pressure', 'Creeper Rush with DT Drop', 'Corner Dog Fire Zone', 'Bracket Double Star', 'Edge Strip Rush'],
+    description: 'Crowds the line of scrimmage pre-snap to stress offensive protection calls, dropping linemen into lanes while blitzing secondary speed.',
+    maddenStrengths: ['Confuses low-awareness QBs into sacks and picks', 'Creates interior pressure lanes for athletic blitzers', 'Disrupts quick-game timing']
+  }
+];
+
+export const DEFAULT_SUB_STRATEGY_RULES: SubStrategyRule[] = [
+  {
+    id: 'sub_tempo_formation_shift',
+    name: 'No-Huddle Alignment Shift (Personnel Lock)',
+    category: 'Personnel & Tempo',
+    triggerCondition: 'Running Up-Tempo or Turbo tempo on consecutive snaps without substituting',
+    tacticalAction: 'Prevent defensive substitutions and shift alignment (e.g., flexing heavy personnel wide against Base D, or condensing light personnel to run against Nickel/Dime).',
+    bonusDescription: 'Locks opposing defense in its current personnel package; actual success depends on your players winning the resulting attribute matchups.',
+    active: false,
+    mismatchAdvantageRating: 7
+  },
+  {
+    id: 'sub_boundary_size_iso',
+    name: 'Boundary Size & Contested-Catch ISO',
+    category: 'Pass Matchup',
+    triggerCondition: 'Single-high coverage or Red Zone isolated boundary matchup',
+    tacticalAction: 'Isolate your tallest, strongest receiver on the weakside boundary for back-shoulder fades and contested throws.',
+    bonusDescription: 'Amplifies height/weight catch-radius leverage and catching vs. smaller boundary corners.',
+    active: false,
+    mismatchAdvantageRating: 6
+  },
+  {
+    id: 'sub_slot_motion_mismatch',
+    name: 'Orbit Motion & Free-Release Slot Leverage',
+    category: 'Pass Matchup',
+    triggerCondition: 'Man coverage or heavy press alignment against quick receivers',
+    tacticalAction: 'Use pre-snap orbit/jet motion to avoid press jams and match your quickest route runner in space.',
+    bonusDescription: 'Grants separation leverage when your receiver holds a speed & agility edge over the slot defender.',
+    active: false,
+    mismatchAdvantageRating: 6
+  },
+  {
+    id: 'sub_heavy_box_power',
+    name: 'Condensed Heavy-Box Power Run',
+    category: 'Run & Trenches',
+    triggerCondition: 'Opponent aligns in light Nickel/Dime box or short-yardage downs',
+    tacticalAction: 'Condense splits and bring extra blockers into the tackle box to overwhelm lighter defenders with mass and run blocking.',
+    bonusDescription: 'Adds trench run-blocking leverage when your OL/TE runBlock & weight outweigh the defensive front.',
+    active: false,
+    mismatchAdvantageRating: 7
+  },
+  {
+    id: 'sub_rb_choice_mismatch',
+    name: 'Backfield Choice & Angle Routes',
+    category: 'Backfield Split',
+    triggerCondition: 'Medium/long passing downs with LBs responsible for the backfield',
+    tacticalAction: 'Release your agile running back on Texas/angle option routes to stress linebackers laterally in open space.',
+    bonusDescription: 'Creates RB agility & route-running matchups vs. opposing linebackers.',
+    active: false,
+    mismatchAdvantageRating: 6
+  },
+  {
+    id: 'sub_nascar_pass_rush',
+    name: 'Speed Pass-Rush Package (3rd & Long)',
+    category: 'Pass Rush Stunt',
+    triggerCondition: 'Defensive 3rd & 6+ obvious passing situations',
+    tacticalAction: 'Sub speed edge rushers onto the interior and run E-T stunts to attack slower interior offensive guards.',
+    bonusDescription: 'Adds interior pass-rush leverage; resolved against opposing OL passBlock, agility, and awareness.',
+    active: true,
+    mismatchAdvantageRating: 6
+  },
+  {
+    id: 'sub_star_wr_bracket',
+    name: 'Star Receiver Bracket & Safety Roll',
+    category: 'Coverage Matchup',
+    triggerCondition: 'Defending an opponent WR1 with elite route-running or speed',
+    tacticalAction: 'Roll over-the-top safety help toward WR1 to squeeze throwing windows and force targets to secondary options.',
+    bonusDescription: 'Combines CB coverage with Free Safety zone/awareness leverage against WR1.',
+    active: true,
+    mismatchAdvantageRating: 7
+  },
+  {
+    id: 'sub_qb_contain_spy',
+    name: 'Edge Contain & Athletic QB Spy',
+    category: 'Coverage Matchup',
+    triggerCondition: 'Facing a mobile QB with 84+ speed',
+    tacticalAction: 'Assign your fastest linebacker to mirror the quarterback and keep rush lanes disciplined.',
+    bonusDescription: 'Uses LB speed, agility, and tackle to shut down scramble lanes.',
+    active: false,
+    mismatchAdvantageRating: 6
+  }
+];
