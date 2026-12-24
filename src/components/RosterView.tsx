@@ -110,10 +110,10 @@ export const RosterView: React.FC<RosterViewProps> = ({
           <TeamLogo team={team} size="xl" />
           <div>
             <span className="font-tech text-[10px] font-bold uppercase tracking-widest text-[#1D4ED8]">
-              {team.abbreviation} DEPTH CHART // ACTIVE LEDGER
+              {team.abbreviation} DEPTH CHART // MADDEN NFL 27 — WEEK 15 RATINGS
             </span>
             <h2 className="font-display text-3xl font-bold text-[#14171A] leading-none mt-0.5">
-              {team.name} — 53-MAN ROSTER
+              {team.name} — ACTIVE ROSTER
             </h2>
             <p className="text-xs text-[#4E565E] mt-1">
               Manage starters, negotiate contract extensions, and balance the salary cap.
