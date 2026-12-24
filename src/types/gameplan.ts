@@ -114,6 +114,19 @@ export interface WeeklyInstallPlay {
   successRateBonus: number; // e.g. +25
 }
 
+export type GadgetRusherUsage =
+  | 'Jet Sweep / Motion'
+  | 'End Around / Reverse'
+  | 'Backfield / Wildcat';
+
+export interface GadgetRusherPlan {
+  playerId: string;
+  playerName: string;
+  position: 'WR' | 'TE' | 'QB';
+  targetCarries: number; // 0 to 12 designed non-RB carries per game
+  usageStyle: GadgetRusherUsage;
+}
+
 export interface Gameplan {
   teamId: string;
   week: number;
@@ -131,6 +144,7 @@ export interface Gameplan {
 
   // Touches & Distribution
   skillTouches: SkillPlayerTouchTarget[];
+  gadgetRusher?: GadgetRusherPlan;
   tightEnd2TargetSharePercent?: number;
   
   // Weekly Installs (Max active slots determined by Coach Prep Skill: 1 to 5)

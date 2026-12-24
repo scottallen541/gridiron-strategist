@@ -107,6 +107,7 @@ export function simulateGame(
   let favorableMatchupSnaps = 0;
   let totalUserSnaps = 0;
   let userRb1Carries = 0;
+  let userGadgetCarries = 0;
   let userWr1Targets = 0;
   let opponentWr1Catches = 0;
 
@@ -121,6 +122,11 @@ export function simulateGame(
 
   const rb1TargetCarries = findTouchTarget(gameplan, userSkill.rb1.id)?.targetCarries ?? 18;
   const rb2TargetCarries = findTouchTarget(gameplan, userSkill.rb2.id)?.targetCarries ?? 7;
+  const gadgetPlan = gameplan.gadgetRusher;
+  const gadgetTargetCarries = gadgetPlan && gadgetPlan.targetCarries > 0 ? gadgetPlan.targetCarries : 0;
+  const gadgetPlayer = gadgetPlan
+    ? userTeam.roster.find(p => p.id === gadgetPlan.playerId) || null
+    : null;
 
   // Strictly enforces personnel eligibility! Players not on the field get ZERO targets!
   const selectReceiver = (
@@ -140,6 +146,7 @@ export function simulateGame(
         case 'WR1': return skill.wr1;
         case 'WR2': return skill.wr2;
         case 'WR3': return skill.wr3;
+        case 'WR4': return skill.wr4;
         case 'TE1': return skill.te1;
         case 'TE2': return skill.te2;
         case 'TE3': return skill.te3;
@@ -164,17 +171,18 @@ export function simulateGame(
           configured !== undefined ? configured :
           role === 'WR1' ? 28 :
           role === 'WR2' ? 20 :
-          role === 'WR3' ? 16 :
+          role === 'WR3' ? 14 :
+          role === 'WR4' ? 10 :
           role === 'TE1' ? 18 :
-          role === 'TE2' ? (offGp.tightEnd2TargetSharePercent ?? 14) :
-          role === 'TE3' ? 14 :
+          role === 'TE2' ? (offGp.tightEnd2TargetSharePercent ?? 10) :
+          role === 'TE3' ? 12 :
           12;
 
         if (role === 'RB' && rules.includes('sub_rb_choice_mismatch') && down === 3 && distance >= 3 && distance <= 8) {
           baseW += 12;
         }
         if (role === 'WR1' && rules.includes('sub_boundary_size_iso')) baseW += 4;
-        if ((role === 'WR2' || role === 'WR3') && rules.includes('sub_slot_motion_mismatch')) baseW += 4;
+        if ((role === 'WR2' || role === 'WR3' || role === 'WR4') && rules.includes('sub_slot_motion_mismatch')) baseW += 4;
 
         return { role, player: p, w: Math.max(1, baseW), rawShare: baseW };
       } else {
@@ -184,6 +192,7 @@ export function simulateGame(
           role === 'WR1' ? 32 :
           role === 'WR2' ? 22 :
           role === 'WR3' ? 16 :
+          role === 'WR4' ? 11 :
           role === 'TE1' ? 20 :
           role === 'TE2' ? 10 :
           role === 'TE3' ? 6 :
@@ -305,6 +314,7 @@ export function simulateGame(
       if (offAlignment === 'Spread / Empty') runChance -= 16;
       if (isHeavyPersonnel(offPersonnel) && offAlignment !== 'Spread / Empty') runChance += 7;
       if (isUserDrive && rb1TargetCarries + rb2TargetCarries >= 30) runChance += 7;
+      if (isUserDrive && gadgetTargetCarries >= 4) runChance += 3;
       if (isRedZone && offGp.redzoneFocus === 'Run Heavy') runChance += 15;
       if (isRedZone && offGp.redzoneFocus === 'Spread Pass') runChance -= 15;
       if (down === 1) runChance += 5;
@@ -363,71 +373,174 @@ export function simulateGame(
       totalUserSnaps++;
 
       if (playType === 'Run') {
-        const rb1Share = isUserDrive ? rb1TargetCarries / Math.max(1, rb1TargetCarries + rb2TargetCarries) : 0.78;
-        const currentRb = Math.random() < rb1Share ? offSkill.rb1 : offSkill.rb2;
-        scorerRusher = currentRb;
+        const totalUserTargetCarries = rb1TargetCarries + rb2TargetCarries + (gadgetPlayer ? gadgetTargetCarries : 0);
+        const gadgetChance = isUserDrive && gadgetPlayer && gadgetTargetCarries > 0
+          ? gadgetTargetCarries / Math.max(1, totalUserTargetCarries)
+          : 0;
+        const isGadgetCarry = isUserDrive && gadgetPlayer && gadgetPlan && Math.random() < gadgetChance;
 
-        const runEval = evaluateRunMatchup(offenseTeam, defenseTeam, currentRb, {
-          personnel: offPersonnel,
-          alignment: offAlignment,
-          defShell: activeDefShell,
-          stopTheRunPriority: defGp.stopTheRunPriority,
-          heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
-          schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + aiOffMod,
-          schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + aiDefMod,
-          fatiguePenaltyDef: defFatiguePenalty,
-        });
+        if (isGadgetCarry && gadgetPlayer && gadgetPlan) {
+          scorerRusher = gadgetPlayer;
+          const usage = gadgetPlan.usageStyle;
+          const defFront = getFrontSeven(defenseTeam);
+          const defSec = getSecondary(defenseTeam);
 
-        playMatchupEdgeForUser = isUserDrive ? runEval.totalEdge : -runEval.totalEdge;
-        if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
+          if (usage === 'Backfield / Wildcat') {
+            // Line up WR/TE/QB in the backfield and run downhill power/zone with real trench + contact physics
+            const runEval = evaluateRunMatchup(offenseTeam, defenseTeam, gadgetPlayer, {
+              personnel: offPersonnel,
+              alignment: offAlignment,
+              defShell: activeDefShell,
+              stopTheRunPriority: defGp.stopTheRunPriority,
+              heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
+              schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + 1.4,
+              schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + aiDefMod,
+              fatiguePenaltyDef: defFatiguePenalty,
+            });
 
-        const dampRunEdge = Math.tanh(runEval.totalEdge / 13) * 13;
-        const expectedYards = 3.8 + dampRunEdge * 0.24;
-        const variance = (Math.random() + Math.random() - 1) * 4.4;
-        yardsGained = Math.round(expectedYards + variance);
+            playMatchupEdgeForUser = runEval.totalEdge;
+            if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
 
-        const breakawayChance = clamp(
-          0.032 + ((currentRb.attributes.speed - 85) * 0.004) + (runEval.totalEdge * 0.0045),
-          0.008,
-          0.16
-        );
-        if (yardsGained >= 4 && Math.random() < breakawayChance) {
-          yardsGained += Math.floor(10 + Math.max(0, currentRb.attributes.speed - 78) * 0.55 + Math.random() * 14);
-          isExplosive = yardsGained >= 20;
-        }
+            const dampEdge = Math.tanh(runEval.totalEdge / 13) * 13;
+            yardsGained = Math.round(4.0 + dampEdge * 0.25 + (Math.random() + Math.random() - 1) * 4.5);
+            const breakaway = clamp(0.04 + (gadgetPlayer.attributes.speed - 84) * 0.0045 + runEval.totalEdge * 0.004, 0.01, 0.18);
+            if (yardsGained >= 4 && Math.random() < breakaway) {
+              yardsGained += Math.floor(9 + Math.max(0, gadgetPlayer.attributes.speed - 78) * 0.55 + Math.random() * 14);
+              isExplosive = yardsGained >= 20;
+            }
+            yardsGained = Math.max(-3, yardsGained);
 
-        const fumbleProb = clamp(
-          0.012 + ((runEval.keyDefender.attributes.hitPower ?? 75) - (currentRb.attributes.carrying ?? 82)) * 0.0008,
-          0.004,
-          0.035
-        );
-        const isFumble = Math.random() < fumbleProb;
+            const gLog = getLog(gadgetPlayer, offenseTeam.id);
+            gLog.stats.rushAttempts = (gLog.stats.rushAttempts || 0) + 1;
+            gLog.stats.rushYards = (gLog.stats.rushYards || 0) + yardsGained;
+            userGadgetCarries++;
 
-        yardsGained = Math.max(-4, yardsGained);
+            const tacklerLog = getLog(runEval.keyDefender, defenseTeam.id);
+            tacklerLog.stats.tackles = (tacklerLog.stats.tackles || 0) + 1;
+            description = `[GADGET • BACKFIELD] ${gadgetPlayer.name} (${gadgetPlayer.position}, ${gadgetPlayer.attributes.breakTackle} BTK / ${gadgetPlayer.attributes.speed} SPD) lines up at RB and rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} (tackled by ${runEval.keyDefender.name}).`;
+          } else {
+            // Jet Sweep / Motion OR End Around / Reverse — perimeter speed & agility vs edge pursuit!
+            const isReverse = usage === 'End Around / Reverse';
+            const edgePursuer =
+              [...defFront.dLine.filter(p => p.position === 'EDGE'), ...defFront.lbs, defSec.ss]
+                .sort((a, b) => b.attributes.speed - a.attributes.speed)[0] || defFront.lbs[0];
 
-        const rbLog = getLog(currentRb, offenseTeam.id);
-        rbLog.stats.rushAttempts = (rbLog.stats.rushAttempts || 0) + 1;
-        rbLog.stats.rushYards = (rbLog.stats.rushYards || 0) + yardsGained;
-        if (isUserDrive && currentRb.id === userSkill.rb1.id) userRb1Carries++;
+            const gadgetScore = isReverse
+              ? gadgetPlayer.attributes.speed * 0.45 + gadgetPlayer.attributes.agility * 0.30 + gadgetPlayer.attributes.awareness * 0.25
+              : gadgetPlayer.attributes.speed * 0.45 + gadgetPlayer.attributes.agility * 0.35 + (gadgetPlayer.attributes.breakTackle ?? 70) * 0.20;
 
-        const tacklerLog = getLog(runEval.keyDefender, defenseTeam.id);
-        tacklerLog.stats.tackles = (tacklerLog.stats.tackles || 0) + 1;
+            const shellEdgeMod =
+              activeDefShell === 'Base (4-3/3-4)' ? 2.8 :
+              activeDefShell === 'Dime (6 DB)' ? -2.2 : 0.4;
+            const disciplineMod = defGp.stopTheRunPriority ? -2.0 : 0;
 
-        if (isFumble) {
-          isTurnover = true;
-          driveActive = false;
-          driveResult = 'Fumble';
-          tacklerLog.stats.forcedFumbles = (tacklerLog.stats.forcedFumbles || 0) + 1;
-          description = `FUMBLE! ${runEval.keyDefender.name} (${runEval.keyDefender.attributes.hitPower} POW) jars the ball loose from ${currentRb.name}! ${defenseTeam.name} recovers!`;
+            const defPursuitScore = isReverse
+              ? edgePursuer.attributes.awareness * 0.40 + edgePursuer.attributes.speed * 0.35 + (edgePursuer.attributes.tackle ?? 75) * 0.25
+              : edgePursuer.attributes.speed * 0.45 + (edgePursuer.attributes.tackle ?? 75) * 0.35 + edgePursuer.attributes.awareness * 0.20;
+
+            const gadgetPredictabilityPenalty = Math.max(0, userGadgetCarries - 4) * 1.5;
+            const perimeterEdge =
+              (gadgetScore + shellEdgeMod + offInstallBonus + offFocusRun * 0.5 - gadgetPredictabilityPenalty) -
+              (defPursuitScore - disciplineMod + defInstallBonus + aiDefMod - defFatiguePenalty);
+
+            playMatchupEdgeForUser = perimeterEdge;
+            if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
+
+            const dampEdge = Math.tanh(perimeterEdge / 12) * 12;
+            const spreadVariance = isReverse ? 6.8 : 5.0;
+            yardsGained = Math.round((isReverse ? 3.8 : 4.1) + dampEdge * 0.30 + (Math.random() + Math.random() - 1) * spreadVariance);
+
+            const explosiveProb = clamp(
+              (isReverse ? 0.065 : 0.045) + (gadgetPlayer.attributes.speed - 88) * 0.0045 + perimeterEdge * 0.0045,
+              0.01,
+              0.15
+            );
+            if (yardsGained >= 5 && Math.random() < explosiveProb) {
+              yardsGained += Math.floor(10 + Math.max(0, gadgetPlayer.attributes.speed - 84) * 0.5 + Math.random() * 14);
+              isExplosive = yardsGained >= 20;
+            }
+            yardsGained = Math.max(isReverse ? -6 : -4, yardsGained);
+
+            const gLog = getLog(gadgetPlayer, offenseTeam.id);
+            gLog.stats.rushAttempts = (gLog.stats.rushAttempts || 0) + 1;
+            gLog.stats.rushYards = (gLog.stats.rushYards || 0) + yardsGained;
+            userGadgetCarries++;
+
+            const tacklerLog = getLog(edgePursuer, defenseTeam.id);
+            tacklerLog.stats.tackles = (tacklerLog.stats.tackles || 0) + 1;
+
+            const label = isReverse ? 'END AROUND' : 'JET SWEEP';
+            description = yardsGained < 0
+              ? `[GADGET • ${label}] ${edgePursuer.name} stays home on the edge and drops ${gadgetPlayer.name} for ${yardsGained} yds!`
+              : `[GADGET • ${label}] ${gadgetPlayer.name} (${gadgetPlayer.position}, ${gadgetPlayer.attributes.speed} SPD / ${gadgetPlayer.attributes.agility} AGI) turns the corner off motion for +${yardsGained} yd${yardsGained === 1 ? '' : 's'} vs ${activeDefShell} (tackled by ${edgePursuer.name}).`;
+          }
         } else {
-          const tag = counterTriggered
-            ? `[SCHEME: ${counterTriggered}] `
-            : runEval.totalEdge >= 5.0
-              ? `[TRENCH WIN +${runEval.totalEdge.toFixed(1)}] `
-              : runEval.totalEdge <= -5.0
-                ? `[FRONT STUFFED ${runEval.totalEdge.toFixed(1)}] `
-                : '';
-          description = `${tag}${currentRb.name} (${formatHeight(currentRb.heightInches)}, ${currentRb.weightLbs} lbs) rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} vs ${activeDefShell} (tackled by ${runEval.keyDefender.name}).`;
+          const rb1Share = isUserDrive ? rb1TargetCarries / Math.max(1, rb1TargetCarries + rb2TargetCarries) : 0.78;
+          const currentRb = Math.random() < rb1Share ? offSkill.rb1 : offSkill.rb2;
+          scorerRusher = currentRb;
+
+          const runEval = evaluateRunMatchup(offenseTeam, defenseTeam, currentRb, {
+            personnel: offPersonnel,
+            alignment: offAlignment,
+            defShell: activeDefShell,
+            stopTheRunPriority: defGp.stopTheRunPriority,
+            heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
+            schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + aiOffMod,
+            schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + aiDefMod,
+            fatiguePenaltyDef: defFatiguePenalty,
+          });
+
+          playMatchupEdgeForUser = isUserDrive ? runEval.totalEdge : -runEval.totalEdge;
+          if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
+
+          const dampRunEdge = Math.tanh(runEval.totalEdge / 13) * 13;
+          const expectedYards = 3.8 + dampRunEdge * 0.24;
+          const variance = (Math.random() + Math.random() - 1) * 4.4;
+          yardsGained = Math.round(expectedYards + variance);
+
+          const breakawayChance = clamp(
+            0.032 + ((currentRb.attributes.speed - 85) * 0.004) + (runEval.totalEdge * 0.0045),
+            0.008,
+            0.16
+          );
+          if (yardsGained >= 4 && Math.random() < breakawayChance) {
+            yardsGained += Math.floor(10 + Math.max(0, currentRb.attributes.speed - 78) * 0.55 + Math.random() * 14);
+            isExplosive = yardsGained >= 20;
+          }
+
+          const fumbleProb = clamp(
+            0.012 + ((runEval.keyDefender.attributes.hitPower ?? 75) - (currentRb.attributes.carrying ?? 82)) * 0.0008,
+            0.004,
+            0.035
+          );
+          const isFumble = Math.random() < fumbleProb;
+
+          yardsGained = Math.max(-4, yardsGained);
+
+          const rbLog = getLog(currentRb, offenseTeam.id);
+          rbLog.stats.rushAttempts = (rbLog.stats.rushAttempts || 0) + 1;
+          rbLog.stats.rushYards = (rbLog.stats.rushYards || 0) + yardsGained;
+          if (isUserDrive && currentRb.id === userSkill.rb1.id) userRb1Carries++;
+
+          const tacklerLog = getLog(runEval.keyDefender, defenseTeam.id);
+          tacklerLog.stats.tackles = (tacklerLog.stats.tackles || 0) + 1;
+
+          if (isFumble) {
+            isTurnover = true;
+            driveActive = false;
+            driveResult = 'Fumble';
+            tacklerLog.stats.forcedFumbles = (tacklerLog.stats.forcedFumbles || 0) + 1;
+            description = `FUMBLE! ${runEval.keyDefender.name} (${runEval.keyDefender.attributes.hitPower} POW) jars the ball loose from ${currentRb.name}! ${defenseTeam.name} recovers!`;
+          } else {
+            const tag = counterTriggered
+              ? `[SCHEME: ${counterTriggered}] `
+              : runEval.totalEdge >= 5.0
+                ? `[TRENCH WIN +${runEval.totalEdge.toFixed(1)}] `
+                : runEval.totalEdge <= -5.0
+                  ? `[FRONT STUFFED ${runEval.totalEdge.toFixed(1)}] `
+                  : '';
+            description = `${tag}${currentRb.name} (${formatHeight(currentRb.heightInches)}, ${currentRb.weightLbs} lbs) rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} vs ${activeDefShell} (tackled by ${runEval.keyDefender.name}).`;
+          }
         }
       } else {
         // PASS PLAY: Step 1 -> Pass Protection vs Pass Rush
@@ -874,7 +987,11 @@ export function simulateGame(
     conflictCount > 0
       ? `⚠️ Scheme Conflicts Hurt Execution: ${userCoherence.diagnostics.filter(d => d.severity === 'conflict').map(d => d.title).join(' | ')}`
       : `Clean Scheme Coherence: Zero conflicting alignments or blitz/coverage breakdowns.`,
-    `Touch Distribution: ${userSkill.rb1.name} logged ${userRb1Carries} carries (target: ${rb1TargetCarries}); ${userSkill.wr1.name} drew ${userWr1Targets} targets.`,
+    `Touch Distribution: ${userSkill.rb1.name} logged ${userRb1Carries} carries (target: ${rb1TargetCarries}); ${userSkill.wr1.name} drew ${userWr1Targets} targets.${
+      gadgetPlayer && gadgetTargetCarries > 0
+        ? ` Gadget Rusher ${gadgetPlayer.name} (${gadgetPlan?.usageStyle}) logged ${userGadgetCarries} carries (target: ${gadgetTargetCarries}).`
+        : ''
+    }`,
     opponentWr1Catches <= 5
       ? `Defensive Coverage Win: Held ${oppSkill.wr1.name} to ${opponentWr1Catches} receptions.`
       : `Coverage Alert: ${oppSkill.wr1.name} caught ${opponentWr1Catches} passes — review Opponent Threat Mitigation before next week.`,

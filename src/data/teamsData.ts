@@ -293,6 +293,7 @@ function buildChiefsRoster(): Player[] {
     createPlayer('kc_wr1', 'Rashee Rice', 'WR', 24, 88, 92, 3.8, 3, 1, 'SMU'),
     createPlayer('kc_wr2', 'Xavier Worthy', 'WR', 21, 82, 91, 3.2, 4, 2, 'Texas'),
     createPlayer('kc_wr3', 'Hollywood Brown', 'WR', 27, 81, 82, 7.0, 1, 3, 'Oklahoma'),
+    createPlayer('kc_wr4', 'JuJu Smith-Schuster', 'WR', 28, 78, 78, 2.5, 1, 4, 'USC'),
     createPlayer('kc_te1', 'Travis Kelce', 'TE', 35, 93, 93, 17.0, 2, 1, 'Cincinnati'),
     createPlayer('kc_te2', 'Noah Gray', 'TE', 25, 78, 82, 2.5, 2, 2, 'Duke'),
     createPlayer('kc_ot1', 'Jawaan Taylor', 'OT', 27, 82, 84, 20.0, 3, 1, 'Florida'),
@@ -324,6 +325,7 @@ function build49ersRoster(): Player[] {
     createPlayer('sf_wr1', 'Deebo Samuel', 'WR', 28, 90, 90, 23.5, 2, 1, 'South Carolina'),
     createPlayer('sf_wr2', 'Brandon Aiyuk', 'WR', 26, 91, 93, 30.0, 4, 2, 'Arizona State'),
     createPlayer('sf_wr3', 'Jauan Jennings', 'WR', 27, 82, 84, 7.5, 2, 3, 'Tennessee'),
+    createPlayer('sf_wr4', 'Ricky Pearsall', 'WR', 24, 80, 88, 3.1, 4, 4, 'Florida'),
     createPlayer('sf_te1', 'George Kittle', 'TE', 31, 95, 95, 15.0, 2, 1, 'Iowa'),
     createPlayer('sf_te2', 'Eric Saubert', 'TE', 30, 74, 74, 1.5, 1, 2, 'Drake'),
     createPlayer('sf_ot1', 'Trent Williams', 'OT', 36, 98, 98, 27.5, 3, 1, 'Oklahoma'),
@@ -355,6 +357,7 @@ function buildRavensRoster(): Player[] {
     createPlayer('bal_wr1', 'Zay Flowers', 'WR', 24, 88, 93, 3.5, 3, 1, 'Boston College'),
     createPlayer('bal_wr2', 'Rashod Bateman', 'WR', 25, 82, 85, 6.0, 3, 2, 'Minnesota'),
     createPlayer('bal_wr3', 'Nelson Agholor', 'WR', 31, 77, 77, 3.5, 1, 3, 'USC'),
+    createPlayer('bal_wr4', 'Tylan Wallace', 'WR', 25, 76, 79, 1.5, 1, 4, 'Oklahoma State'),
     createPlayer('bal_te1', 'Mark Andrews', 'TE', 29, 92, 92, 14.0, 2, 1, 'Oklahoma'),
     createPlayer('bal_te2', 'Isaiah Likely', 'TE', 24, 84, 89, 2.0, 2, 2, 'Coastal Carolina'),
     createPlayer('bal_ot1', 'Ronnie Stanley', 'OT', 30, 87, 87, 15.0, 1, 1, 'Notre Dame'),
@@ -386,6 +389,7 @@ function buildLionsRoster(): Player[] {
     createPlayer('det_wr1', 'Amon-Ra St. Brown', 'WR', 25, 95, 97, 30.0, 4, 1, 'USC'),
     createPlayer('det_wr2', 'Jameson Williams', 'WR', 23, 85, 90, 4.2, 2, 2, 'Alabama'),
     createPlayer('det_wr3', 'Tim Patrick', 'WR', 31, 79, 79, 2.0, 1, 3, 'Utah'),
+    createPlayer('det_wr4', 'Kalif Raymond', 'WR', 30, 79, 79, 5.0, 2, 4, 'Holy Cross'),
     createPlayer('det_te1', 'Sam LaPorta', 'TE', 23, 91, 96, 2.5, 3, 1, 'Iowa'),
     createPlayer('det_te2', 'Brock Wright', 'TE', 26, 77, 79, 4.0, 3, 2, 'Notre Dame'),
     createPlayer('det_ot1', 'Taylor Decker', 'OT', 31, 88, 88, 20.0, 3, 1, 'Ohio State'),
@@ -417,6 +421,7 @@ function buildEaglesRoster(): Player[] {
     createPlayer('phi_wr1', 'A.J. Brown', 'WR', 27, 95, 95, 32.0, 4, 1, 'Ole Miss'),
     createPlayer('phi_wr2', 'DeVonta Smith', 'WR', 26, 90, 93, 25.0, 4, 2, 'Alabama'),
     createPlayer('phi_wr3', 'Jahan Dotson', 'WR', 24, 78, 82, 3.5, 2, 3, 'Penn State'),
+    createPlayer('phi_wr4', 'Britain Covey', 'WR', 27, 76, 77, 1.5, 1, 4, 'Utah'),
     createPlayer('phi_te1', 'Dallas Goedert', 'TE', 29, 87, 87, 14.0, 2, 1, 'South Dakota St'),
     createPlayer('phi_te2', 'Grant Calcaterra', 'TE', 26, 76, 79, 1.5, 2, 2, 'SMU'),
     createPlayer('phi_ot1', 'Jordan Mailata', 'OT', 27, 94, 95, 22.0, 4, 1, 'Australia'),
@@ -440,7 +445,7 @@ function buildEaglesRoster(): Player[] {
   ];
 }
 
-// Complete 26-man positional roster builder powered by authentic NFL player names
+// Complete 27-man positional roster builder powered by authentic NFL player names
 function buildStandardRoster(teamId: string, _city: string, _name: string, ovr: number): Player[] {
   const colleges = ['Ohio State', 'Alabama', 'Georgia', 'LSU', 'Michigan', 'Texas', 'Oregon', 'Notre Dame', 'Penn State', 'Clemson'];
   const getCol = (i: number) => colleges[(hashSeed(teamId) + i) % colleges.length];
@@ -459,6 +464,7 @@ function buildStandardRoster(teamId: string, _city: string, _name: string, ovr: 
   const wr1 = slot('wr1', ovr + 3, 25);
   const wr2 = slot('wr2', ovr - 1, 25);
   const wr3 = slot('wr3', ovr - 4, 26);
+  const wr4 = slot('wr4', ovr - 6, 25);
   const te1 = slot('te1', ovr, 26);
   const te2 = slot('te2', ovr - 7, 27);
   const ot1 = slot('ot1', ovr + 2, 27);
@@ -487,6 +493,7 @@ function buildStandardRoster(teamId: string, _city: string, _name: string, ovr: 
     createPlayer(`${teamId}_wr1`, wr1.name, 'WR', wr1.age, wr1.rating, wr1.pot, 22.0, 4, 1, getCol(4)),
     createPlayer(`${teamId}_wr2`, wr2.name, 'WR', wr2.age, wr2.rating, wr2.pot, 10.5, 3, 2, getCol(5)),
     createPlayer(`${teamId}_wr3`, wr3.name, 'WR', wr3.age, wr3.rating, wr3.pot, 4.5, 2, 3, getCol(6)),
+    createPlayer(`${teamId}_wr4`, wr4.name, 'WR', wr4.age, wr4.rating, wr4.pot, 2.2, 2, 4, getCol(27)),
     createPlayer(`${teamId}_te1`, te1.name, 'TE', te1.age, te1.rating, te1.pot, 9.5, 3, 1, getCol(7)),
     createPlayer(`${teamId}_te2`, te2.name, 'TE', te2.age, te2.rating, te2.pot, 2.5, 2, 2, getCol(8)),
     createPlayer(`${teamId}_ot1`, ot1.name, 'OT', ot1.age, ot1.rating, ot1.pot, 17.5, 4, 1, getCol(9)),

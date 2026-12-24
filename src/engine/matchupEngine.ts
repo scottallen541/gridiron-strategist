@@ -10,7 +10,7 @@ import {
 } from './schemeMatrix';
 
 export type DefensiveShell = 'Base (4-3/3-4)' | 'Nickel (5 DB)' | 'Dime (6 DB)';
-export type ReceiverRole = 'WR1' | 'WR2' | 'WR3' | 'TE1' | 'TE2' | 'TE3' | 'RB';
+export type ReceiverRole = 'WR1' | 'WR2' | 'WR3' | 'WR4' | 'TE1' | 'TE2' | 'TE3' | 'RB';
 
 export interface MatchupBreakdown {
   id: string;
@@ -186,6 +186,7 @@ export function getSkillPlayers(team: Team) {
     wr1: wrs[0] || team.roster[2] || team.roster[0],
     wr2: wrs[1] || wrs[0] || team.roster[2] || team.roster[0],
     wr3: wrs[2] || wrs[1] || wrs[0] || team.roster[2] || team.roster[0],
+    wr4: wrs[3] || wrs[2] || wrs[1] || wrs[0] || team.roster[2] || team.roster[0],
     te1: tes[0] || makeEmergencyBlockingTe(team.id),
     te2: tes[1] || makeEmergencyBlockingTe(team.id),
     te3: tes[2] || makeEmergencyBlockingTe(team.id),
@@ -195,14 +196,14 @@ export function getSkillPlayers(team: Team) {
 
 /**
  * Returns which skill receiver roles are ACTUALLY on the field for a given personnel package!
- * Prevents ghost WR2/WR3 targets when running 13/22 personnel, or ghost TE targets in 10 personnel.
+ * Prevents ghost WR2/WR3/WR4 targets when running 13/22 personnel, or ghost TE targets in 10 personnel.
  */
 export function getEligibleReceiverRoles(pkg: PersonnelPackage): ReceiverRole[] {
   if (pkg.startsWith('13 ')) return ['WR1', 'TE1', 'TE2', 'TE3', 'RB'];
   if (pkg.startsWith('22 ')) return ['WR1', 'TE1', 'TE2', 'RB'];
   if (pkg.startsWith('12 ')) return ['WR1', 'WR2', 'TE1', 'TE2', 'RB'];
   if (pkg.startsWith('21 ')) return ['WR1', 'WR2', 'TE1', 'RB'];
-  if (pkg.startsWith('10 ')) return ['WR1', 'WR2', 'WR3', 'RB'];
+  if (pkg.startsWith('10 ')) return ['WR1', 'WR2', 'WR3', 'WR4', 'RB'];
   return ['WR1', 'WR2', 'WR3', 'TE1', 'RB']; // 11 Personnel
 }
 
@@ -222,6 +223,11 @@ export function assignCoverageDefender(
   if (receiverRole === 'WR3') {
     if (shell === 'Base (4-3/3-4)') return { defender: lb2, coverageRole: 'Base LB in Slot' };
     return { defender: slotDb, coverageRole: 'Nickel DB' };
+  }
+  if (receiverRole === 'WR4') {
+    if (shell === 'Dime (6 DB)') return { defender: ss, coverageRole: 'Dime DB / Safety' };
+    if (shell === 'Nickel (5 DB)') return { defender: lb2, coverageRole: 'Nickel LB Flexed' };
+    return { defender: lb1, coverageRole: 'Base LB Flexed vs 4WR' };
   }
   if (receiverRole === 'TE1') {
     if (shell === 'Base (4-3/3-4)') {

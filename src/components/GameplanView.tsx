@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Gameplan, SkillPlayerTouchTarget, WeeklyInstallPlay } from '../types/gameplan';
+import { GadgetRusherUsage, Gameplan, SkillPlayerTouchTarget, WeeklyInstallPlay } from '../types/gameplan';
 import { Team } from '../types/team';
 import { CoachProfile } from '../types/coach';
 import { formatHeight } from '../types/player';
@@ -71,7 +71,29 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
 
   const maxSlots = getMaxSlots();
   const skill = getSkillPlayers(userTeam);
-  const { rb1, rb2, wr1, wr2, te1, te2 } = skill;
+  const { qb, rb1, rb2, wr1, wr2, wr3, wr4, te1, te2 } = skill;
+
+  // Non-RB offensive skill weapons eligible for designed Gadget Rushing touches
+  const gadgetCandidates = useMemo(() => {
+    const seen = new Set<string>();
+    const list: { roleLabel: string; player: typeof wr1 }[] = [];
+    const raw = [
+      { roleLabel: 'WR1', player: wr1 },
+      { roleLabel: 'WR2', player: wr2 },
+      { roleLabel: 'WR3', player: wr3 },
+      { roleLabel: 'WR4', player: wr4 },
+      { roleLabel: 'TE1', player: te1 },
+      { roleLabel: 'TE2', player: te2 },
+      { roleLabel: 'QB', player: qb },
+    ];
+    for (const item of raw) {
+      if (item.player && !seen.has(item.player.id)) {
+        seen.add(item.player.id);
+        list.push(item);
+      }
+    }
+    return list;
+  }, [qb, wr1, wr2, wr3, wr4, te1, te2]);
 
   const eligibleRoles = useMemo(
     () => getEligibleReceiverRoles(gameplan.personnelPackage || '11 Personnel (1 TE, 1 RB, 3 WR)'),
@@ -83,17 +105,53 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
 
   const rb1Carries = getTouch(rb1.id)?.targetCarries ?? 18;
   const rb2Carries = getTouch(rb2.id)?.targetCarries ?? 7;
-  const wr1Share = getTouch(wr1.id)?.targetSharePercent ?? 30;
+  const wr1Share = getTouch(wr1.id)?.targetSharePercent ?? 28;
   const wr2Share = getTouch(wr2.id)?.targetSharePercent ?? 20;
+  const wr3Share = getTouch(wr3.id)?.targetSharePercent ?? 14;
+  const wr4Share = getTouch(wr4.id)?.targetSharePercent ?? 8;
   const te1Share = getTouch(te1.id)?.targetSharePercent ?? 18;
   const te2Share = getTouch(te2.id)?.targetSharePercent ?? 10;
   const redzoneTargetId = gameplan.skillTouches?.find(t => t.redzonePriority)?.playerId || wr1.id;
+
+  // Default gadget candidate prefers fastest WR/TE (e.g. Xavier Worthy, Deebo, Tyreek, Jayden Reed)
+  const defaultGadgetCandidate =
+    gadgetCandidates.find(c => c.roleLabel === 'WR2') || gadgetCandidates[0];
+  const activeGadgetPlayerId = gameplan.gadgetRusher?.playerId || defaultGadgetCandidate.player.id;
+  const activeGadgetPlayer =
+    gadgetCandidates.find(c => c.player.id === activeGadgetPlayerId)?.player || defaultGadgetCandidate.player;
+  const gadgetCarries = gameplan.gadgetRusher?.targetCarries ?? 0;
+  const gadgetUsageStyle: GadgetRusherUsage = gameplan.gadgetRusher?.usageStyle || 'Jet Sweep / Motion';
+
+  const updateGadgetRusher = (patch: {
+    playerId?: string;
+    targetCarries?: number;
+    usageStyle?: GadgetRusherUsage;
+  }) => {
+    const nextPlayerId = patch.playerId ?? activeGadgetPlayerId;
+    const nextPlayer =
+      gadgetCandidates.find(c => c.player.id === nextPlayerId)?.player || defaultGadgetCandidate.player;
+    const nextCarries = patch.targetCarries ?? gadgetCarries;
+    const nextUsage = patch.usageStyle ?? gadgetUsageStyle;
+
+    onUpdateGameplan({
+      ...gameplan,
+      gadgetRusher: {
+        playerId: nextPlayer.id,
+        playerName: nextPlayer.name,
+        position: (nextPlayer.position === 'TE' || nextPlayer.position === 'QB' ? nextPlayer.position : 'WR'),
+        targetCarries: nextCarries,
+        usageStyle: nextUsage,
+      },
+    });
+  };
 
   const updateTouchTargets = (patch: {
     rb1Carries?: number;
     rb2Carries?: number;
     wr1Share?: number;
     wr2Share?: number;
+    wr3Share?: number;
+    wr4Share?: number;
     te1Share?: number;
     te2Share?: number;
     redzoneTargetId?: string;
@@ -102,6 +160,8 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
     const nextRb2 = patch.rb2Carries ?? rb2Carries;
     const nextWr1 = patch.wr1Share ?? wr1Share;
     const nextWr2 = patch.wr2Share ?? wr2Share;
+    const nextWr3 = patch.wr3Share ?? wr3Share;
+    const nextWr4 = patch.wr4Share ?? wr4Share;
     const nextTe1 = patch.te1Share ?? te1Share;
     const nextTe2 = patch.te2Share ?? te2Share;
     const nextRz = patch.redzoneTargetId ?? redzoneTargetId;
@@ -111,6 +171,8 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
       { playerId: rb2.id, playerName: rb2.name, position: 'RB', depthOrder: 2, overall: rb2.overall, targetCarries: nextRb2, redzonePriority: nextRz === rb2.id },
       { playerId: wr1.id, playerName: wr1.name, position: 'WR', depthOrder: 1, overall: wr1.overall, targetSharePercent: nextWr1, redzonePriority: nextRz === wr1.id },
       { playerId: wr2.id, playerName: wr2.name, position: 'WR', depthOrder: 2, overall: wr2.overall, targetSharePercent: nextWr2, redzonePriority: nextRz === wr2.id },
+      { playerId: wr3.id, playerName: wr3.name, position: 'WR', depthOrder: 3, overall: wr3.overall, targetSharePercent: nextWr3, redzonePriority: nextRz === wr3.id },
+      { playerId: wr4.id, playerName: wr4.name, position: 'WR', depthOrder: 4, overall: wr4.overall, targetSharePercent: nextWr4, redzonePriority: nextRz === wr4.id },
       { playerId: te1.id, playerName: te1.name, position: 'TE', depthOrder: 1, overall: te1.overall, targetSharePercent: nextTe1, redzonePriority: nextRz === te1.id },
       { playerId: te2.id, playerName: te2.name, position: 'TE', depthOrder: 2, overall: te2.overall, targetSharePercent: nextTe2, redzonePriority: nextRz === te2.id },
     ];
@@ -800,7 +862,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
           <div className="draft-subpanel p-4 space-y-4">
             <h4 className="font-heading text-xs font-bold text-[#4E565E] uppercase tracking-wider flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-[#C81E35]" />
-              <span>Backfield Carry Distribution</span>
+              <span>Backfield &amp; Gadget Rushing Distribution</span>
             </h4>
 
             <div className="space-y-1.5">
@@ -841,6 +903,89 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 onChange={(e) => updateTouchTargets({ rb2Carries: Number(e.target.value) })}
                 className="w-full cursor-pointer"
               />
+            </div>
+
+            {/* GADGET RUSHER (NON-RB DESIGNED CARRIES) */}
+            <div className="space-y-3 pt-3.5 border-t-2 border-dashed border-[#C8D0C5]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  <span className="font-heading text-xs font-bold uppercase tracking-wider text-[#14171A]">
+                    Gadget Rusher (Non-RB Touches)
+                  </span>
+                </div>
+                <span
+                  className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] border shrink-0 ${
+                    gadgetCarries > 0
+                      ? 'bg-[#C81E35]/10 text-[#C81E35] border-[#C81E35]'
+                      : 'bg-[#E7EBE4] text-[#4E565E] border-[#C8D0C5]'
+                  }`}
+                >
+                  {gadgetCarries > 0 ? `${gadgetCarries} CAR` : 'OFF'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-tech text-[10px] font-bold uppercase text-[#4E565E] block mb-1">
+                    Designated Non-RB Player
+                  </label>
+                  <select
+                    value={activeGadgetPlayerId}
+                    onChange={(e) => updateGadgetRusher({ playerId: e.target.value })}
+                    className={selectClass}
+                  >
+                    {gadgetCandidates.map((c) => (
+                      <option key={c.player.id} value={c.player.id}>
+                        {c.roleLabel}: {c.player.name} ({c.player.attributes.speed} SPD)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-tech text-[10px] font-bold uppercase text-[#4E565E] block mb-1">
+                    Gadget Run Package
+                  </label>
+                  <select
+                    value={gadgetUsageStyle}
+                    onChange={(e) => updateGadgetRusher({ usageStyle: e.target.value as GadgetRusherUsage })}
+                    className={selectClass}
+                  >
+                    <option value="Jet Sweep / Motion">Jet Sweep / Motion</option>
+                    <option value="End Around / Reverse">End Around / Reverse</option>
+                    <option value="Backfield / Wildcat">Backfield / Wildcat (RB Spot)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] gap-2">
+                  <span className="font-tech text-[#4E565E]">
+                    {activeGadgetPlayer.name} • {formatHeight(activeGadgetPlayer.heightInches)}, {activeGadgetPlayer.weightLbs} lbs •{' '}
+                    {activeGadgetPlayer.attributes.speed} SPD / {activeGadgetPlayer.attributes.agility} AGI / {activeGadgetPlayer.attributes.breakTackle} BTK
+                  </span>
+                  <span className="font-tech text-[10px] font-bold text-[#1D4ED8] shrink-0">
+                    {gadgetCarries === 0 ? '0 CAR (DISABLED)' : `${gadgetCarries} DESIGNED CAR`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="12"
+                  value={gadgetCarries}
+                  onChange={(e) => updateGadgetRusher({ targetCarries: Number(e.target.value) })}
+                  className="w-full cursor-pointer"
+                />
+                <p className="font-tech text-[10px] text-[#4E565E] leading-snug">
+                  {gadgetUsageStyle === 'Jet Sweep / Motion' &&
+                    'Attack the perimeter at full speed — powered by SPD + AGI vs edge pursuit & LB speed. Best vs heavy boxes.'}
+                  {gadgetUsageStyle === 'End Around / Reverse' &&
+                    'Misdirection counter back across the grain — powered by SPD + AWR + AGI vs defensive discipline. High variance.'}
+                  {gadgetUsageStyle === 'Backfield / Wildcat' &&
+                    'Aligns directly in the backfield for inside/outside handoffs — powered by BTK + AGI + size vs front-7 tackling.'}
+                </p>
+              </div>
             </div>
           </div>
 
@@ -895,6 +1040,60 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   disabled={!eligibleRoles.includes('WR2')}
                   value={wr2Share}
                   onChange={(e) => updateTouchTargets({ wr2Share: Number(e.target.value) })}
+                  className="w-full cursor-pointer"
+                />
+              </div>
+
+              {/* WR3 */}
+              <div className={eligibleRoles.includes('WR3') ? '' : 'opacity-45'}>
+                <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                  <div>
+                    <span className="font-heading font-bold uppercase text-[#14171A]">WR3: {wr3.name}</span>
+                    {!eligibleRoles.includes('WR3') && (
+                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
+                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
+                      </span>
+                    )}
+                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
+                      {formatHeight(wr3.heightInches)}, {wr3.attributes.speed} SPD / {wr3.attributes.routeRunning} RTE
+                    </span>
+                  </div>
+                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr3Share}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="35"
+                  disabled={!eligibleRoles.includes('WR3')}
+                  value={wr3Share}
+                  onChange={(e) => updateTouchTargets({ wr3Share: Number(e.target.value) })}
+                  className="w-full cursor-pointer"
+                />
+              </div>
+
+              {/* WR4 */}
+              <div className={eligibleRoles.includes('WR4') ? '' : 'opacity-45'}>
+                <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                  <div>
+                    <span className="font-heading font-bold uppercase text-[#14171A]">WR4: {wr4.name}</span>
+                    {!eligibleRoles.includes('WR4') && (
+                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
+                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
+                      </span>
+                    )}
+                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
+                      {formatHeight(wr4.heightInches)}, {wr4.attributes.speed} SPD / {wr4.attributes.routeRunning} RTE
+                    </span>
+                  </div>
+                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr4Share}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="30"
+                  disabled={!eligibleRoles.includes('WR4')}
+                  value={wr4Share}
+                  onChange={(e) => updateTouchTargets({ wr4Share: Number(e.target.value) })}
                   className="w-full cursor-pointer"
                 />
               </div>
@@ -965,6 +1164,8 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               >
                 <option value={wr1.id}>{wr1.name} (WR1 • {formatHeight(wr1.heightInches)}, {wr1.attributes.catching} CTH)</option>
                 <option value={wr2.id}>{wr2.name} (WR2 • {formatHeight(wr2.heightInches)}, {wr2.attributes.catching} CTH)</option>
+                <option value={wr3.id}>{wr3.name} (WR3 • {formatHeight(wr3.heightInches)}, {wr3.attributes.catching} CTH)</option>
+                <option value={wr4.id}>{wr4.name} (WR4 • {formatHeight(wr4.heightInches)}, {wr4.attributes.catching} CTH)</option>
                 <option value={te1.id}>{te1.name} (TE1 • {formatHeight(te1.heightInches)}, {te1.attributes.catching} CTH)</option>
                 <option value={te2.id}>{te2.name} (TE2 • {formatHeight(te2.heightInches)}, {te2.attributes.catching} CTH)</option>
                 <option value={rb1.id}>{rb1.name} (RB1 • {rb1.weightLbs} lbs, {rb1.attributes.breakTackle} BTK)</option>
