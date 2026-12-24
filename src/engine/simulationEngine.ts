@@ -1,9 +1,17 @@
 import { Team } from '../types/team';
 import { Player, formatHeight } from '../types/player';
-import { Gameplan } from '../types/gameplan';
-import { BoxScore, DriveEvent, PlayEvent, PlayerGameLog, CoachXpDebrief } from '../types/game';
+import { Gameplan, SkillPlayerTouchTarget } from '../types/gameplan';
+import {
+  BoxScore,
+  CoachXpDebrief,
+  DriveEvent,
+  HalftimeAdjustment,
+  PlayEvent,
+  PlayerGameLog,
+  PlayStatDelta,
+} from '../types/game';
 import { CoachProfile } from '../types/coach';
-import { FormationAlignment, PersonnelPackage } from '../types/strategy';
+import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
 import {
   DefensiveShell,
   ReceiverRole,
@@ -34,40 +42,308 @@ export interface SimResult {
   updatedCoach: CoachProfile;
   updatedUserTeam: Team;
   updatedOpponentTeam: Team;
+  halftimeAdjustment?: HalftimeAdjustment | null;
 }
 
-export function simulateGame(
+export interface HalftimeState {
+  userTeam: Team;
+  opponentTeam: Team;
+  firstHalfGameplan: Gameplan;
+  oppGameplan: Gameplan;
+  coach: CoachProfile;
+  isUserHome: boolean;
+  openingPossessionTeamId: string;
+  homeScore: number;
+  awayScore: number;
+  homeQuarterScores: number[];
+  awayQuarterScores: number[];
+  homePossessionSecs: number;
+  awayPossessionSecs: number;
+  driveCount: number;
+  drives: DriveEvent[];
+  playerLogs: PlayerGameLog[];
+  counterExecutionsCount: number;
+  favorableMatchupSnaps: number;
+  totalUserSnaps: number;
+  userRb1Carries: number;
+  userGadgetCarries: number;
+  userWr1Targets: number;
+  opponentWr1Catches: number;
+  firstHalfPlays: PlayEvent[];
+  firstHalfBoxScore: BoxScore;
+}
+
+type StatDeltaPatch = Omit<PlayStatDelta, 'playerId' | 'playerName' | 'position' | 'teamId'>;
+
+const formatTop = (secs: number) =>
+  `${Math.floor(secs / 60)}:${(secs % 60).toString().padStart(2, '0')}`;
+
+const clonePlayerLogs = (logs: PlayerGameLog[]): Map<string, PlayerGameLog> => {
+  const map = new Map<string, PlayerGameLog>();
+  for (const log of logs) {
+    map.set(log.playerId, {
+      ...log,
+      stats: { ...log.stats },
+    });
+  }
+  return map;
+};
+
+/**
+ * Applies the user's 1 Offensive + 1 Defensive halftime adjustment onto a cloned gameplan
+ * for authentic Q3 & Q4 simulation.
+ */
+export function applyHalftimeAdjustment(
+  baseGameplan: Gameplan,
   userTeam: Team,
-  opponentTeam: Team,
-  gameplan: Gameplan,
-  coach: CoachProfile,
-  isUserHome: boolean = true
-): SimResult {
-  const homeTeam = isUserHome ? userTeam : opponentTeam;
-  const awayTeam = isUserHome ? opponentTeam : userTeam;
+  adjustment: HalftimeAdjustment | null | undefined
+): Gameplan {
+  const next: Gameplan = {
+    ...baseGameplan,
+    activeSubStrategyRuleIds: [...(baseGameplan.activeSubStrategyRuleIds || [])],
+    skillTouches: (baseGameplan.skillTouches || []).map(t => ({ ...t })),
+    gadgetRusher: baseGameplan.gadgetRusher ? { ...baseGameplan.gadgetRusher } : undefined,
+    installedPlays: [...(baseGameplan.installedPlays || [])],
+  };
+
+  if (!adjustment) return next;
+
+  const skill = getSkillPlayers(userTeam);
+
+  const upsertTouch = (
+    player: Player,
+    pos: 'RB' | 'WR' | 'TE',
+    depthOrder: number,
+    updater: (existing: SkillPlayerTouchTarget) => void
+  ) => {
+    let found = next.skillTouches.find(t => t.playerId === player.id);
+    if (!found) {
+      found = {
+        playerId: player.id,
+        playerName: player.name,
+        position: pos,
+        depthOrder,
+        overall: player.overall,
+        targetCarries: pos === 'RB' ? (depthOrder === 1 ? 18 : 7) : undefined,
+        targetSharePercent: pos !== 'RB' ? (depthOrder === 1 ? 26 : 16) : undefined,
+        redzonePriority: false,
+      };
+      next.skillTouches.push(found);
+    }
+    updater(found);
+  };
+
+  // 1) OFFENSIVE HALFTIME ADJUSTMENT (Single Lever)
+  const off = adjustment.offense;
+  if (off && off.category !== 'none' && off.value) {
+    switch (off.category) {
+      case 'offensiveStyle':
+        next.offensiveStyle = off.value as Gameplan['offensiveStyle'];
+        break;
+      case 'personnelPackage':
+        next.personnelPackage = off.value as PersonnelPackage;
+        break;
+      case 'formationAlignment':
+        next.formationAlignment = off.value as FormationAlignment;
+        break;
+      case 'tempo':
+        next.tempo = off.value as TempoStrategy;
+        break;
+      case 'featureWeapon': {
+        if (off.value === 'feed_rb1') {
+          upsertTouch(skill.rb1, 'RB', 1, t => {
+            t.targetCarries = Math.min(32, (t.targetCarries ?? 18) + 7);
+          });
+        } else if (off.value === 'feed_wr1') {
+          upsertTouch(skill.wr1, 'WR', 1, t => {
+            t.targetSharePercent = Math.min(44, (t.targetSharePercent ?? 28) + 10);
+          });
+        } else if (off.value === 'feed_slot_depth') {
+          upsertTouch(skill.wr2, 'WR', 2, t => {
+            t.targetSharePercent = Math.min(35, (t.targetSharePercent ?? 20) + 6);
+          });
+          upsertTouch(skill.wr3, 'WR', 3, t => {
+            t.targetSharePercent = Math.min(35, (t.targetSharePercent ?? 14) + 8);
+          });
+          upsertTouch(skill.wr4, 'WR', 4, t => {
+            t.targetSharePercent = Math.min(30, (t.targetSharePercent ?? 8) + 6);
+          });
+        } else if (off.value === 'attack_seam_te') {
+          upsertTouch(skill.te1, 'TE', 1, t => {
+            t.targetSharePercent = Math.min(36, (t.targetSharePercent ?? 18) + 9);
+          });
+          upsertTouch(skill.te2, 'TE', 2, t => {
+            t.targetSharePercent = Math.min(36, (t.targetSharePercent ?? 10) + 8);
+          });
+          next.tightEnd2TargetSharePercent = Math.min(36, (next.tightEnd2TargetSharePercent ?? 10) + 8);
+        } else if (off.value === 'unleash_gadget') {
+          const defaultGadget = skill.wr2 || skill.wr1;
+          if (!next.gadgetRusher) {
+            next.gadgetRusher = {
+              playerId: defaultGadget.id,
+              playerName: defaultGadget.name,
+              position: 'WR',
+              targetCarries: 6,
+              usageStyle: 'Jet Sweep / Motion',
+            };
+          } else {
+            next.gadgetRusher.targetCarries = Math.min(12, Math.max(5, next.gadgetRusher.targetCarries + 4));
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  // 2) DEFENSIVE HALFTIME ADJUSTMENT (Single Lever)
+  const def = adjustment.defense;
+  if (def && def.category !== 'none' && def.value) {
+    switch (def.category) {
+      case 'defensivePrimaryCoverage':
+        next.defensivePrimaryCoverage = def.value as Gameplan['defensivePrimaryCoverage'];
+        break;
+      case 'defensiveBlitzRate':
+        next.defensiveBlitzRate = def.value as Gameplan['defensiveBlitzRate'];
+        break;
+      case 'stopTheRunPriority':
+        next.stopTheRunPriority = def.value === 'true';
+        break;
+      case 'bracketWr1': {
+        const hasBracket = next.activeSubStrategyRuleIds.includes('sub_star_wr_bracket');
+        if (def.value === 'on' && !hasBracket) {
+          next.activeSubStrategyRuleIds.push('sub_star_wr_bracket');
+        } else if (def.value === 'off' && hasBracket) {
+          next.activeSubStrategyRuleIds = next.activeSubStrategyRuleIds.filter(id => id !== 'sub_star_wr_bracket');
+        }
+        break;
+      }
+      case 'frontPackage': {
+        next.activeSubStrategyRuleIds = next.activeSubStrategyRuleIds.filter(
+          id => id !== 'sub_qb_contain_spy' && id !== 'sub_nascar_pass_rush'
+        );
+        if (def.value === 'qb_spy') {
+          next.activeSubStrategyRuleIds.push('sub_qb_contain_spy');
+        } else if (def.value === 'nascar_rush') {
+          next.activeSubStrategyRuleIds.push('sub_nascar_pass_rush');
+        }
+        break;
+      }
+    }
+  }
+
+  return next;
+}
+
+interface InternalSimState {
+  userTeam: Team;
+  opponentTeam: Team;
+  oppGameplan: Gameplan;
+  coach: CoachProfile;
+  isUserHome: boolean;
+  homeTeam: Team;
+  awayTeam: Team;
+  openingPossessionTeamId: string;
+  currentPossessionTeamId: string;
+  homeScore: number;
+  awayScore: number;
+  homeQuarterScores: number[];
+  awayQuarterScores: number[];
+  homePossessionSecs: number;
+  awayPossessionSecs: number;
+  driveCount: number;
+  drives: DriveEvent[];
+  playerLogs: Map<string, PlayerGameLog>;
+  counterExecutionsCount: number;
+  favorableMatchupSnaps: number;
+  totalUserSnaps: number;
+  userRb1Carries: number;
+  userGadgetCarries: number;
+  userWr1Targets: number;
+  opponentWr1Catches: number;
+}
+
+function buildBoxScoreFromState(state: InternalSimState): BoxScore {
+  let homePassYds = 0, homeRushYds = 0, homeSacks = 0, homeTurnovers = 0;
+  let awayPassYds = 0, awayRushYds = 0, awaySacks = 0, awayTurnovers = 0;
+
+  state.playerLogs.forEach(log => {
+    if (log.teamId === state.homeTeam.id) {
+      homePassYds += log.stats.passYards || 0;
+      homeRushYds += log.stats.rushYards || 0;
+      homeSacks += log.stats.sacks || 0;
+      homeTurnovers += log.stats.interceptionsThrown || 0;
+    } else {
+      awayPassYds += log.stats.passYards || 0;
+      awayRushYds += log.stats.rushYards || 0;
+      awaySacks += log.stats.sacks || 0;
+      awayTurnovers += log.stats.interceptionsThrown || 0;
+    }
+  });
+
+  // Also include lost fumbles in team turnovers
+  state.drives.forEach(d => {
+    const fumbles = d.plays.filter(p => p.isTurnover && p.playType === 'Run').length;
+    if (d.possessionTeamId === state.homeTeam.id) homeTurnovers += fumbles;
+    else awayTurnovers += fumbles;
+  });
+
+  return {
+    homeTeamId: state.homeTeam.id,
+    awayTeamId: state.awayTeam.id,
+    homeScore: state.homeScore,
+    awayScore: state.awayScore,
+    homeQuarterScores: [...state.homeQuarterScores],
+    awayQuarterScores: [...state.awayQuarterScores],
+    totalYards: { home: homePassYds + homeRushYds, away: awayPassYds + awayRushYds },
+    passingYards: { home: homePassYds, away: awayPassYds },
+    rushingYards: { home: homeRushYds, away: awayRushYds },
+    firstDowns: {
+      home: state.drives
+        .filter(d => d.possessionTeamId === state.homeTeam.id)
+        .reduce((s, d) => s + d.plays.filter(p => p.isFirstDown).length, 0),
+      away: state.drives
+        .filter(d => d.possessionTeamId === state.awayTeam.id)
+        .reduce((s, d) => s + d.plays.filter(p => p.isFirstDown).length, 0),
+    },
+    turnovers: { home: homeTurnovers, away: awayTurnovers },
+    sacks: { home: homeSacks, away: awaySacks },
+    timeOfPossession: {
+      home: formatTop(state.homePossessionSecs),
+      away: formatTop(state.awayPossessionSecs),
+    },
+    playerGameLogs: Array.from(state.playerLogs.values()).map(l => ({
+      ...l,
+      stats: { ...l.stats },
+    })),
+    drives: state.drives.map(d => ({ ...d, plays: [...d.plays] })),
+  };
+}
+
+function runHalfSimulation(
+  state: InternalSimState,
+  activeUserGameplan: Gameplan,
+  startQuarter: 1 | 3,
+  endQuarter: 2 | 4
+): void {
+  const { userTeam, opponentTeam, oppGameplan, coach, homeTeam, awayTeam } = state;
   const isUserOffense = (teamId: string) => teamId === userTeam.id;
   const difficulty = coach.difficulty || 'Medium';
   const aiExecBonus = getDifficultyAiExecutionBonus(difficulty);
 
-  // Generate a difficulty-scaled symmetric gameplan for the AI opponent!
-  const oppGameplan = generateOpponentGameplan(opponentTeam, userTeam, gameplan, difficulty);
-
-  // Pre-evaluate internal scheme coherence (synergies & conflicts) for BOTH teams symmetrically!
-  const userCoherence = evaluateSchemeCoherence(gameplan, userTeam);
+  const userCoherence = evaluateSchemeCoherence(activeUserGameplan, userTeam);
   const oppCoherence = evaluateSchemeCoherence(oppGameplan, opponentTeam);
 
-  const drives: DriveEvent[] = [];
-  const playerLogs: Map<string, PlayerGameLog> = new Map();
-
   const getLog = (player: Player, teamId: string): PlayerGameLog => {
-    if (!playerLogs.has(player.id)) {
-      playerLogs.set(player.id, {
+    if (!state.playerLogs.has(player.id)) {
+      state.playerLogs.set(player.id, {
         playerId: player.id,
         playerName: player.name,
         position: player.position,
         teamId,
         stats: {
           gamesPlayed: 1,
+          passAttempts: 0,
+          passCompletions: 0,
           passYards: 0,
           passTDs: 0,
           interceptionsThrown: 0,
@@ -87,32 +363,45 @@ export function simulateGame(
         },
       });
     }
-    return playerLogs.get(player.id)!;
+    return state.playerLogs.get(player.id)!;
   };
 
-  let homeScore = 0;
-  let awayScore = 0;
-  const homeQuarterScores = [0, 0, 0, 0];
-  const awayQuarterScores = [0, 0, 0, 0];
+  const applyStatDelta = (
+    playDeltas: PlayStatDelta[],
+    player: Player,
+    teamId: string,
+    patch: StatDeltaPatch
+  ) => {
+    const log = getLog(player, teamId);
+    const keys = Object.keys(patch) as (keyof StatDeltaPatch)[];
+    for (const k of keys) {
+      const val = patch[k];
+      if (typeof val === 'number' && val !== 0) {
+        (log.stats as Record<string, number>)[k] = ((log.stats as Record<string, number>)[k] || 0) + val;
+      }
+    }
 
-  let currentQuarter = 1;
-  let secondsRemainingInQuarter = 900;
-  let currentPossessionTeamId = isUserHome ? awayTeam.id : homeTeam.id;
-  let driveCount = 0;
-  let homePossessionSecs = 0;
-  let awayPossessionSecs = 0;
+    let delta = playDeltas.find(d => d.playerId === player.id);
+    if (!delta) {
+      delta = {
+        playerId: player.id,
+        playerName: player.name,
+        position: player.position,
+        teamId,
+      };
+      playDeltas.push(delta);
+    }
+    for (const k of keys) {
+      const val = patch[k];
+      if (typeof val === 'number' && val !== 0) {
+        (delta as unknown as Record<string, number>)[k] =
+          ((delta as unknown as Record<string, number>)[k] || 0) + val;
+      }
+    }
+  };
 
-  // Matchup & gameplan telemetry
-  let counterExecutionsCount = 0;
-  let favorableMatchupSnaps = 0;
-  let totalUserSnaps = 0;
-  let userRb1Carries = 0;
-  let userGadgetCarries = 0;
-  let userWr1Targets = 0;
-  let opponentWr1Catches = 0;
-
-  const installedOffenseCounters = gameplan.installedPlays.filter(p => p.type === 'Offense');
-  const installedDefenseCounters = gameplan.installedPlays.filter(p => p.type === 'Defense');
+  const installedOffenseCounters = (activeUserGameplan.installedPlays || []).filter(p => p.type === 'Offense');
+  const installedDefenseCounters = (activeUserGameplan.installedPlays || []).filter(p => p.type === 'Defense');
 
   const userSkill = getSkillPlayers(userTeam);
   const oppSkill = getSkillPlayers(opponentTeam);
@@ -120,15 +409,14 @@ export function simulateGame(
   const findTouchTarget = (gp: Gameplan, playerId: string) =>
     gp.skillTouches?.find(t => t.playerId === playerId);
 
-  const rb1TargetCarries = findTouchTarget(gameplan, userSkill.rb1.id)?.targetCarries ?? 18;
-  const rb2TargetCarries = findTouchTarget(gameplan, userSkill.rb2.id)?.targetCarries ?? 7;
-  const gadgetPlan = gameplan.gadgetRusher;
+  const rb1TargetCarries = findTouchTarget(activeUserGameplan, userSkill.rb1.id)?.targetCarries ?? 18;
+  const rb2TargetCarries = findTouchTarget(activeUserGameplan, userSkill.rb2.id)?.targetCarries ?? 7;
+  const gadgetPlan = activeUserGameplan.gadgetRusher;
   const gadgetTargetCarries = gadgetPlan && gadgetPlan.targetCarries > 0 ? gadgetPlan.targetCarries : 0;
   const gadgetPlayer = gadgetPlan
     ? userTeam.roster.find(p => p.id === gadgetPlan.playerId) || null
     : null;
 
-  // Strictly enforces personnel eligibility! Players not on the field get ZERO targets!
   const selectReceiver = (
     offGp: Gameplan,
     skill: ReturnType<typeof getSkillPlayers>,
@@ -154,7 +442,6 @@ export function simulateGame(
       }
     };
 
-    // Check Red Zone Priority (only if that player is actually eligible in current personnel!)
     if (isUserDrive && isRedZone && rzPriority && Math.random() < 0.36) {
       for (const r of eligible) {
         if (roleToPlayer(r).id === rzPriority.playerId) {
@@ -186,7 +473,6 @@ export function simulateGame(
 
         return { role, player: p, w: Math.max(1, baseW), rawShare: baseW };
       } else {
-        // AI target weighting driven by receiver skill attributes (routeRunning + speed)
         const attrScore = ((p.attributes.routeRunning ?? 68) + p.attributes.speed) / 2;
         const baseW =
           role === 'WR1' ? 32 :
@@ -207,7 +493,6 @@ export function simulateGame(
       roll -= item.w;
       if (roll <= 0) {
         const actualPct = (item.w / totalW) * 100;
-        // Force-feeding any single player >36% of eligible targets makes offense predictable!
         const overTargetedPenalty = actualPct > 36 ? clamp((actualPct - 36) * 0.25, 0, 4.5) : 0;
         return { player: item.player, role: item.role, overTargetedPenalty };
       }
@@ -216,14 +501,17 @@ export function simulateGame(
     return { player: first.player, role: first.role, overTargetedPenalty: 0 };
   };
 
-  // Simulation loop across 4 quarters
-  while (currentQuarter <= 4 && driveCount < 32) {
-    driveCount++;
-    const isUserDrive = isUserOffense(currentPossessionTeamId);
+  let currentQuarter: number = startQuarter;
+  let secondsRemainingInQuarter = 900;
+  const maxDriveLimit = endQuarter === 2 ? 16 : 32;
+
+  while (currentQuarter <= endQuarter && state.driveCount < maxDriveLimit) {
+    state.driveCount++;
+    const isUserDrive = isUserOffense(state.currentPossessionTeamId);
     const offenseTeam = isUserDrive ? userTeam : opponentTeam;
     const defenseTeam = isUserDrive ? opponentTeam : userTeam;
-    const offGp = isUserDrive ? gameplan : oppGameplan;
-    const defGp = isUserDrive ? oppGameplan : gameplan;
+    const offGp = isUserDrive ? activeUserGameplan : oppGameplan;
+    const defGp = isUserDrive ? oppGameplan : activeUserGameplan;
     const offCoherence = isUserDrive ? userCoherence : oppCoherence;
     const defCoherence = isUserDrive ? oppCoherence : userCoherence;
     const offSkill = isUserDrive ? userSkill : oppSkill;
@@ -237,7 +525,6 @@ export function simulateGame(
       offGp.tempo === 'Up-Tempo (Hurry-Up)';
     const isOffChewClock = offGp.tempo === 'Chew Clock (Ground Control)';
 
-    // Symmetric Coverage vs Offense scheme matrix!
     const schemeInteraction = evaluateCoverageVsOffense(
       offGp.offensiveStyle,
       offPersonnel,
@@ -269,27 +556,30 @@ export function simulateGame(
       else if (offGp.tempo === 'Up-Tempo (Hurry-Up)') playDuration = Math.floor(23 + Math.random() * 10);
       else if (isOffChewClock) playDuration = Math.floor(37 + Math.random() * 9);
 
+      const actualElapsed = Math.min(playDuration, secondsRemainingInQuarter);
       secondsRemainingInQuarter -= playDuration;
-      driveSeconds += playDuration;
-      if (offenseTeam.id === homeTeam.id) homePossessionSecs += playDuration;
-      else awayPossessionSecs += playDuration;
+      driveSeconds += actualElapsed;
+      if (offenseTeam.id === homeTeam.id) state.homePossessionSecs += actualElapsed;
+      else state.awayPossessionSecs += actualElapsed;
 
       if (secondsRemainingInQuarter <= 0) {
-        if (currentQuarter < 4) {
+        if (currentQuarter < endQuarter) {
           currentQuarter++;
           secondsRemainingInQuarter = 900;
         } else {
-          currentQuarter = 5;
+          currentQuarter = endQuarter + 1;
+          secondsRemainingInQuarter = 0;
           driveActive = false;
-          driveResult = 'End of Game';
+          driveResult = endQuarter === 2 ? 'End of Half' : 'End of Game';
           break;
         }
       }
 
       const timeStr = `${Math.floor(secondsRemainingInQuarter / 60)}:${(secondsRemainingInQuarter % 60).toString().padStart(2, '0')}`;
       const isRedZone = yardLine >= 80;
+      const snapDown = down;
+      const snapDistance = distance;
 
-      // Symmetric Tempo Lock
       const tempoLockedDefense: boolean =
         driveSnapCount >= 2 &&
         lockedDefShell !== null &&
@@ -300,7 +590,6 @@ export function simulateGame(
       const activeDefShell: DefensiveShell = tempoLockedDefense && lockedDefShell ? lockedDefShell : naturalShell;
       if (!tempoLockedDefense) lockedDefShell = activeDefShell;
 
-      // Fatigue on long no-huddle drives
       const defFatiguePenalty =
         isOffNoHuddle && driveSnapCount >= 5 ? clamp((driveSnapCount - 4) * 0.65, 0, 3.0) : 0;
 
@@ -329,16 +618,18 @@ export function simulateGame(
       let isTurnover = false;
       let isSack = false;
       let isExplosive = false;
+      let pointsScored = 0;
       let counterTriggered: string | undefined = undefined;
       let description = '';
       let scorerReceiver: Player | null = null;
       let scorerRusher: Player | null = null;
       let playMatchupEdgeForUser = 0;
+      const playDeltas: PlayStatDelta[] = [];
+      const involvedPlayers: PlayEvent['involvedPlayers'] = {};
 
-      // Weekly Playbook Focus (sharpening signature plays ALREADY in your base playbook)
       const userFocus = evaluateWeeklyPlaybookFocus(
-        gameplan.weeklyOffensiveFocus,
-        gameplan.weeklyDefensiveFocus,
+        activeUserGameplan.weeklyOffensiveFocus,
+        activeUserGameplan.weeklyDefensiveFocus,
         { isRun, isRedZone, down, distance }
       );
       const offFocusRun = isUserDrive ? userFocus.offRunBonus : 0;
@@ -350,7 +641,6 @@ export function simulateGame(
       const aiOffMod = !isUserDrive ? aiExecBonus : 0;
       const aiDefMod = isUserDrive ? aiExecBonus : 0;
 
-      // Modest, realistic weekly specialty install wrinkle boost
       let offInstallBonus = 0;
       let defInstallBonus = 0;
       if (isUserDrive && installedOffenseCounters.length > 0 && Math.random() < 0.16) {
@@ -361,16 +651,16 @@ export function simulateGame(
           const counter = matchingOff[Math.floor(Math.random() * matchingOff.length)];
           offInstallBonus = 3.0 + (coach.skills['prep_t3'] ? 1.0 : 0);
           counterTriggered = counter.name;
-          counterExecutionsCount++;
+          state.counterExecutionsCount++;
         }
       } else if (!isUserDrive && installedDefenseCounters.length > 0 && Math.random() < 0.16) {
         const counter = installedDefenseCounters[Math.floor(Math.random() * installedDefenseCounters.length)];
         defInstallBonus = 3.0 + (coach.skills['tact_t3'] ? 1.0 : 0);
         counterTriggered = counter.name;
-        counterExecutionsCount++;
+        state.counterExecutionsCount++;
       }
 
-      totalUserSnaps++;
+      state.totalUserSnaps++;
 
       if (playType === 'Run') {
         const totalUserTargetCarries = rb1TargetCarries + rb2TargetCarries + (gadgetPlayer ? gadgetTargetCarries : 0);
@@ -381,12 +671,12 @@ export function simulateGame(
 
         if (isGadgetCarry && gadgetPlayer && gadgetPlan) {
           scorerRusher = gadgetPlayer;
+          involvedPlayers.rusher = gadgetPlayer.name;
           const usage = gadgetPlan.usageStyle;
           const defFront = getFrontSeven(defenseTeam);
           const defSec = getSecondary(defenseTeam);
 
           if (usage === 'Backfield / Wildcat') {
-            // Line up WR/TE/QB in the backfield and run downhill power/zone with real trench + contact physics
             const runEval = evaluateRunMatchup(offenseTeam, defenseTeam, gadgetPlayer, {
               personnel: offPersonnel,
               alignment: offAlignment,
@@ -399,7 +689,7 @@ export function simulateGame(
             });
 
             playMatchupEdgeForUser = runEval.totalEdge;
-            if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
+            if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
             const dampEdge = Math.tanh(runEval.totalEdge / 13) * 13;
             yardsGained = Math.round(4.0 + dampEdge * 0.25 + (Math.random() + Math.random() - 1) * 4.5);
@@ -408,18 +698,15 @@ export function simulateGame(
               yardsGained += Math.floor(9 + Math.max(0, gadgetPlayer.attributes.speed - 78) * 0.55 + Math.random() * 14);
               isExplosive = yardsGained >= 20;
             }
-            yardsGained = Math.max(-3, yardsGained);
+            yardsGained = Math.min(100 - yardLine, Math.max(-3, yardsGained));
 
-            const gLog = getLog(gadgetPlayer, offenseTeam.id);
-            gLog.stats.rushAttempts = (gLog.stats.rushAttempts || 0) + 1;
-            gLog.stats.rushYards = (gLog.stats.rushYards || 0) + yardsGained;
-            userGadgetCarries++;
+            applyStatDelta(playDeltas, gadgetPlayer, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
+            state.userGadgetCarries++;
 
-            const tacklerLog = getLog(runEval.keyDefender, defenseTeam.id);
-            tacklerLog.stats.tackles = (tacklerLog.stats.tackles || 0) + 1;
+            applyStatDelta(playDeltas, runEval.keyDefender, defenseTeam.id, { tackles: 1 });
+            involvedPlayers.tackler = runEval.keyDefender.name;
             description = `[GADGET • BACKFIELD] ${gadgetPlayer.name} (${gadgetPlayer.position}, ${gadgetPlayer.attributes.breakTackle} BTK / ${gadgetPlayer.attributes.speed} SPD) lines up at RB and rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} (tackled by ${runEval.keyDefender.name}).`;
           } else {
-            // Jet Sweep / Motion OR End Around / Reverse — perimeter speed & agility vs edge pursuit!
             const isReverse = usage === 'End Around / Reverse';
             const edgePursuer =
               [...defFront.dLine.filter(p => p.position === 'EDGE'), ...defFront.lbs, defSec.ss]
@@ -438,13 +725,13 @@ export function simulateGame(
               ? edgePursuer.attributes.awareness * 0.40 + edgePursuer.attributes.speed * 0.35 + (edgePursuer.attributes.tackle ?? 75) * 0.25
               : edgePursuer.attributes.speed * 0.45 + (edgePursuer.attributes.tackle ?? 75) * 0.35 + edgePursuer.attributes.awareness * 0.20;
 
-            const gadgetPredictabilityPenalty = Math.max(0, userGadgetCarries - 4) * 1.5;
+            const gadgetPredictabilityPenalty = Math.max(0, state.userGadgetCarries - 4) * 1.5;
             const perimeterEdge =
               (gadgetScore + shellEdgeMod + offInstallBonus + offFocusRun * 0.5 - gadgetPredictabilityPenalty) -
               (defPursuitScore - disciplineMod + defInstallBonus + aiDefMod - defFatiguePenalty);
 
             playMatchupEdgeForUser = perimeterEdge;
-            if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
+            if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
             const dampEdge = Math.tanh(perimeterEdge / 12) * 12;
             const spreadVariance = isReverse ? 6.8 : 5.0;
@@ -459,15 +746,13 @@ export function simulateGame(
               yardsGained += Math.floor(10 + Math.max(0, gadgetPlayer.attributes.speed - 84) * 0.5 + Math.random() * 14);
               isExplosive = yardsGained >= 20;
             }
-            yardsGained = Math.max(isReverse ? -6 : -4, yardsGained);
+            yardsGained = Math.min(100 - yardLine, Math.max(isReverse ? -6 : -4, yardsGained));
 
-            const gLog = getLog(gadgetPlayer, offenseTeam.id);
-            gLog.stats.rushAttempts = (gLog.stats.rushAttempts || 0) + 1;
-            gLog.stats.rushYards = (gLog.stats.rushYards || 0) + yardsGained;
-            userGadgetCarries++;
+            applyStatDelta(playDeltas, gadgetPlayer, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
+            state.userGadgetCarries++;
 
-            const tacklerLog = getLog(edgePursuer, defenseTeam.id);
-            tacklerLog.stats.tackles = (tacklerLog.stats.tackles || 0) + 1;
+            applyStatDelta(playDeltas, edgePursuer, defenseTeam.id, { tackles: 1 });
+            involvedPlayers.tackler = edgePursuer.name;
 
             const label = isReverse ? 'END AROUND' : 'JET SWEEP';
             description = yardsGained < 0
@@ -478,6 +763,7 @@ export function simulateGame(
           const rb1Share = isUserDrive ? rb1TargetCarries / Math.max(1, rb1TargetCarries + rb2TargetCarries) : 0.78;
           const currentRb = Math.random() < rb1Share ? offSkill.rb1 : offSkill.rb2;
           scorerRusher = currentRb;
+          involvedPlayers.rusher = currentRb.name;
 
           const runEval = evaluateRunMatchup(offenseTeam, defenseTeam, currentRb, {
             personnel: offPersonnel,
@@ -491,7 +777,7 @@ export function simulateGame(
           });
 
           playMatchupEdgeForUser = isUserDrive ? runEval.totalEdge : -runEval.totalEdge;
-          if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
+          if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
           const dampRunEdge = Math.tanh(runEval.totalEdge / 13) * 13;
           const expectedYards = 3.8 + dampRunEdge * 0.24;
@@ -515,21 +801,21 @@ export function simulateGame(
           );
           const isFumble = Math.random() < fumbleProb;
 
-          yardsGained = Math.max(-4, yardsGained);
+          yardsGained = Math.min(100 - yardLine, Math.max(-4, yardsGained));
 
-          const rbLog = getLog(currentRb, offenseTeam.id);
-          rbLog.stats.rushAttempts = (rbLog.stats.rushAttempts || 0) + 1;
-          rbLog.stats.rushYards = (rbLog.stats.rushYards || 0) + yardsGained;
-          if (isUserDrive && currentRb.id === userSkill.rb1.id) userRb1Carries++;
+          applyStatDelta(playDeltas, currentRb, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
+          if (isUserDrive && currentRb.id === userSkill.rb1.id) state.userRb1Carries++;
 
-          const tacklerLog = getLog(runEval.keyDefender, defenseTeam.id);
-          tacklerLog.stats.tackles = (tacklerLog.stats.tackles || 0) + 1;
+          applyStatDelta(playDeltas, runEval.keyDefender, defenseTeam.id, {
+            tackles: 1,
+            forcedFumbles: isFumble ? 1 : 0,
+          });
+          involvedPlayers.tackler = runEval.keyDefender.name;
 
           if (isFumble) {
             isTurnover = true;
             driveActive = false;
             driveResult = 'Fumble';
-            tacklerLog.stats.forcedFumbles = (tacklerLog.stats.forcedFumbles || 0) + 1;
             description = `FUMBLE! ${runEval.keyDefender.name} (${runEval.keyDefender.attributes.hitPower} POW) jars the ball loose from ${currentRb.name}! ${defenseTeam.name} recovers!`;
           } else {
             const tag = counterTriggered
@@ -545,6 +831,8 @@ export function simulateGame(
       } else {
         // PASS PLAY: Step 1 -> Pass Protection vs Pass Rush
         const qb = offSkill.qb;
+        involvedPlayers.passer = qb.name;
+
         const speedRushActive =
           defRules.includes('sub_nascar_pass_rush') &&
           down === 3 &&
@@ -574,17 +862,14 @@ export function simulateGame(
           qb.attributes.speed >= 82 &&
           Math.random() < clamp((qb.attributes.speed - 78) * 0.025 + schemeInteraction.scrambleBonusForQb * 0.01, 0.04, 0.35);
 
-        const qbLog = getLog(qb, offenseTeam.id);
-
         if (!canScramble && Math.random() < sackChance) {
           isSack = true;
           yardsGained = -Math.floor(4 + Math.random() * 5 + Math.max(0, -passPro.edge * 0.25));
-          const rusherLog = getLog(passPro.topRusher, defenseTeam.id);
-          rusherLog.stats.sacks = (rusherLog.stats.sacks || 0) + 1;
-          rusherLog.stats.tackles = (rusherLog.stats.tackles || 0) + 1;
+          applyStatDelta(playDeltas, passPro.topRusher, defenseTeam.id, { sacks: 1, tackles: 1 });
+          involvedPlayers.sacker = passPro.topRusher.name;
 
           playMatchupEdgeForUser = isUserDrive ? passPro.edge : -passPro.edge;
-          if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
+          if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
           const rushTag = speedRushActive
             ? '[SPEED RUSH STUNT] '
@@ -595,6 +880,7 @@ export function simulateGame(
         } else if (canScramble) {
           playType = 'Run';
           scorerRusher = qb;
+          involvedPlayers.rusher = qb.name;
           const qbRunScore =
             qb.attributes.speed * 0.45 +
             qb.attributes.agility * 0.35 +
@@ -610,20 +896,18 @@ export function simulateGame(
 
           const scrambleEdge = qbRunScore - spyScore;
           playMatchupEdgeForUser = isUserDrive ? scrambleEdge : -scrambleEdge;
-          if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
+          if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
-          yardsGained = Math.max(-2, Math.round(4.5 + scrambleEdge * 0.42 + (Math.random() * 6 - 2)));
+          yardsGained = Math.min(100 - yardLine, Math.max(-2, Math.round(4.5 + scrambleEdge * 0.42 + (Math.random() * 6 - 2))));
           isExplosive = yardsGained >= 20;
 
-          qbLog.stats.rushAttempts = (qbLog.stats.rushAttempts || 0) + 1;
-          qbLog.stats.rushYards = (qbLog.stats.rushYards || 0) + yardsGained;
-          const spyLog = getLog(spyLb, defenseTeam.id);
-          spyLog.stats.tackles = (spyLog.stats.tackles || 0) + 1;
+          applyStatDelta(playDeltas, qb, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
+          applyStatDelta(playDeltas, spyLb, defenseTeam.id, { tackles: 1 });
+          involvedPlayers.tackler = spyLb.name;
 
           const spyTag = spyActive && scrambleEdge < 0 ? '[QB SPY CONTAIN] ' : '[SCRAMBLE ESCAPE] ';
           description = `${spyTag}${qb.name} (${qb.attributes.speed} SPD) scrambles against ${spyLb.name} (${spyLb.attributes.speed} SPD) for ${yardsGained} yds!`;
         } else {
-          // Step 2 -> Eligible Receiver Selection & Symmetric Matchup Resolution
           const { player: target, role: receiverRole, overTargetedPenalty } = selectReceiver(
             offGp,
             offSkill,
@@ -633,6 +917,7 @@ export function simulateGame(
             distance
           );
           scorerReceiver = target;
+          involvedPlayers.receiver = target.name;
 
           const { defender, coverageRole } = assignCoverageDefender(
             receiverRole,
@@ -659,7 +944,7 @@ export function simulateGame(
           const recMatch = evaluateReceivingMatchup(target, defender, coverageShell, {
             isRedZone,
             boundarySizeIsoActive: offRules.includes('sub_boundary_size_iso') && (receiverRole === 'WR1' || receiverRole === 'TE1'),
-            slotMotionActive: offRules.includes('sub_slot_motion_mismatch') && (receiverRole === 'WR2' || receiverRole === 'WR3'),
+            slotMotionActive: offRules.includes('sub_slot_motion_mismatch') && (receiverRole === 'WR2' || receiverRole === 'WR3' || receiverRole === 'WR4'),
             tempoShiftAdvantage: tempoMismatchCreated,
             bracketHelpDefender: bracketActive ? defSec.fs : undefined,
             schemeOffMod: clamp(offCoherence.offSeparationMod + offInstallBonus + offFocusPass + aiOffMod - overTargetedPenalty, -10, 9),
@@ -673,15 +958,14 @@ export function simulateGame(
           const compChance = clamp(0.60 + dampPassEdge * 0.0135 + qbAccuracyMod, 0.34, 0.80);
 
           playMatchupEdgeForUser = isUserDrive ? recMatch.totalEdge : -recMatch.totalEdge;
-          if (playMatchupEdgeForUser >= 1.5) favorableMatchupSnaps++;
+          if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
-          const targetLog = getLog(target, offenseTeam.id);
-          targetLog.stats.targets = (targetLog.stats.targets || 0) + 1;
-          if (isUserDrive && target.id === userSkill.wr1.id) userWr1Targets++;
+          applyStatDelta(playDeltas, qb, offenseTeam.id, { passAttempts: 1 });
+          applyStatDelta(playDeltas, target, offenseTeam.id, { targets: 1 });
+          if (isUserDrive && target.id === userSkill.wr1.id) state.userWr1Targets++;
 
           const roll = Math.random();
           const isComp = roll < compChance;
-          // INT risk rises when forcing throws into negative matchups, scheme conflicts, or double brackets
           const intRisk = clamp(
             0.018 + Math.max(0, -recMatch.totalEdge) * 0.0038 + (isPressured ? 0.011 : 0) + (bracketActive ? 0.014 : 0) + (overTargetedPenalty * 0.004) - ((qb.attributes.awareness - 80) * 0.0007),
             0.006,
@@ -692,10 +976,10 @@ export function simulateGame(
           if (isInt) {
             isTurnover = true;
             yardsGained = 0;
-            qbLog.stats.interceptionsThrown = (qbLog.stats.interceptionsThrown || 0) + 1;
+            applyStatDelta(playDeltas, qb, offenseTeam.id, { interceptionsThrown: 1 });
             const picker = bracketActive && Math.random() < 0.5 ? defSec.fs : defender;
-            const defLog = getLog(picker, defenseTeam.id);
-            defLog.stats.interceptions = (defLog.stats.interceptions || 0) + 1;
+            applyStatDelta(playDeltas, picker, defenseTeam.id, { interceptions: 1 });
+            involvedPlayers.interceptor = picker.name;
             description = `INTERCEPTION! ${picker.name} jumps ${qb.name}'s forced pass to ${target.name} (${recMatch.totalEdge >= 0 ? '+' : ''}${recMatch.totalEdge.toFixed(1)} matchup vs ${defGp.defensivePrimaryCoverage})!`;
           } else if (isComp) {
             const airDepth = clamp(
@@ -708,7 +992,6 @@ export function simulateGame(
               (defender.attributes.speed * 0.45 + (defender.attributes.tackle ?? 72) * 0.55);
             let yac = Math.max(0, Math.round(1.2 + yacEdge * 0.16 + Math.random() * 3.0));
 
-            // Explosive vulnerability spikes if defense has a Blitz-Zone conflict or Cover 0 bust!
             const totalExplosiveChance = clamp(
               0.032 + yacEdge * 0.004 + recMatch.totalEdge * 0.004 + defCoherence.defExplosiveRiskMod * 0.6 + schemeInteraction.bigPlayVulnerability * 0.6,
               0.01,
@@ -718,16 +1001,15 @@ export function simulateGame(
               yac += Math.floor(8 + Math.max(0, target.attributes.speed - defender.attributes.speed) * 0.6 + Math.random() * 12);
             }
 
-            yardsGained = Math.round(airDepth + yac);
+            yardsGained = Math.min(100 - yardLine, Math.round(airDepth + yac));
             isExplosive = yardsGained >= 20;
 
-            targetLog.stats.receptions = (targetLog.stats.receptions || 0) + 1;
-            targetLog.stats.recYards = (targetLog.stats.recYards || 0) + yardsGained;
-            qbLog.stats.passYards = (qbLog.stats.passYards || 0) + yardsGained;
-            if (!isUserDrive && target.id === oppSkill.wr1.id) opponentWr1Catches++;
+            applyStatDelta(playDeltas, target, offenseTeam.id, { receptions: 1, recYards: yardsGained });
+            applyStatDelta(playDeltas, qb, offenseTeam.id, { passCompletions: 1, passYards: yardsGained });
+            if (!isUserDrive && target.id === oppSkill.wr1.id) state.opponentWr1Catches++;
 
-            const defLog = getLog(defender, defenseTeam.id);
-            defLog.stats.tackles = (defLog.stats.tackles || 0) + 1;
+            applyStatDelta(playDeltas, defender, defenseTeam.id, { tackles: 1 });
+            involvedPlayers.tackler = defender.name;
 
             const badge =
               defCoherence.defCoverageMod <= -6
@@ -762,26 +1044,23 @@ export function simulateGame(
         yardLine = 100;
         driveActive = false;
         driveResult = 'Touchdown';
+        pointsScored = 7;
 
         if (playType === 'Run' && scorerRusher) {
-          const rLog = getLog(scorerRusher, offenseTeam.id);
-          rLog.stats.rushTDs = (rLog.stats.rushTDs || 0) + 1;
+          applyStatDelta(playDeltas, scorerRusher, offenseTeam.id, { rushTDs: 1 });
           description += ` TOUCHDOWN ${offenseTeam.name.toUpperCase()}!`;
         } else {
-          const qbLog = getLog(offSkill.qb, offenseTeam.id);
-          const recLog = getLog(scorerReceiver || offSkill.wr1, offenseTeam.id);
-          qbLog.stats.passTDs = (qbLog.stats.passTDs || 0) + 1;
-          recLog.stats.recTDs = (recLog.stats.recTDs || 0) + 1;
+          applyStatDelta(playDeltas, offSkill.qb, offenseTeam.id, { passTDs: 1 });
+          applyStatDelta(playDeltas, scorerReceiver || offSkill.wr1, offenseTeam.id, { recTDs: 1 });
           description += ` TOUCHDOWN ${offenseTeam.name.toUpperCase()}!`;
         }
 
-        const pts = 7;
         if (offenseTeam.id === homeTeam.id) {
-          homeScore += pts;
-          homeQuarterScores[currentQuarter - 1] += pts;
+          state.homeScore += 7;
+          state.homeQuarterScores[currentQuarter - 1] += 7;
         } else {
-          awayScore += pts;
-          awayQuarterScores[currentQuarter - 1] += pts;
+          state.awayScore += 7;
+          state.awayQuarterScores[currentQuarter - 1] += 7;
         }
       } else if (!isTurnover) {
         yardLine = Math.max(1, yardLine + yardsGained);
@@ -799,7 +1078,37 @@ export function simulateGame(
         if (distance <= 0) distance = 1;
       }
 
-      // 4th Down Decision
+      if (isTurnover && driveResult === 'Punt') {
+        driveActive = false;
+        driveResult = 'Interception';
+      }
+
+      // Push the regular scrimmage play FIRST so 4th down doesn't clobber 3rd down description/stats!
+      drivePlays.push({
+        playId: `play_${state.driveCount}_${drivePlays.length + 1}`,
+        quarter: currentQuarter,
+        timeRemaining: timeStr,
+        down: snapDown,
+        distance: snapDistance,
+        yardLine,
+        possessionTeamId: offenseTeam.id,
+        playType,
+        description,
+        yardsGained,
+        isFirstDown,
+        isTouchdown,
+        isTurnover,
+        isSack,
+        isExplosivePlay: isExplosive,
+        counterTriggered,
+        involvedPlayers,
+        scoreChange: { homeScore: state.homeScore, awayScore: state.awayScore },
+        statDeltas: playDeltas,
+        possessionSecs: actualElapsed,
+        pointsScored,
+      });
+
+      // 4th Down Decision (separate clean PlayEvent!)
       if (down > 3 && !isTouchdown && !isTurnover && driveActive) {
         const k = offSkill.k;
         const kickPower = k.attributes.kickPower ?? 85;
@@ -812,7 +1121,15 @@ export function simulateGame(
         if (offGp.fourthDownAggressiveness === 'Ultra-Aggressive' && yardLine > 38 && distance <= 4) goForIt = true;
         if (offGp.fourthDownAggressiveness === 'Analytics' && yardLine > 48 && distance <= 2) goForIt = true;
 
+        const fourthDeltas: PlayStatDelta[] = [];
+        let fourthType: PlayEvent['playType'] = 'Punt';
+        let fourthYards = 0;
+        let fourthFirst = false;
+        let fourthPts = 0;
+        let fourthDesc = '';
+
         if (goForIt) {
+          fourthType = 'Run';
           const fourthRunEval = evaluateRunMatchup(offenseTeam, defenseTeam, offSkill.rb1, {
             personnel: offPersonnel,
             alignment: offAlignment,
@@ -824,85 +1141,87 @@ export function simulateGame(
           });
           const convProb = clamp(0.54 + fourthRunEval.totalEdge * 0.02 - (distance - 1) * 0.07, 0.22, 0.82);
           if (Math.random() < convProb) {
-            yardsGained = distance + Math.floor(Math.random() * 2) + 1;
-            yardLine = Math.min(99, yardLine + yardsGained);
+            fourthYards = Math.min(99 - yardLine, distance + Math.floor(Math.random() * 2) + 1);
+            yardLine = Math.min(99, yardLine + fourthYards);
+            driveYards += fourthYards;
             down = 1;
             distance = Math.min(10, 100 - yardLine);
-            isFirstDown = true;
-            description = `[4th DOWN CONVERSION] ${offenseTeam.name} converts on 4th down!`;
+            fourthFirst = true;
+            applyStatDelta(fourthDeltas, offSkill.rb1, offenseTeam.id, { rushAttempts: 1, rushYards: fourthYards });
+            fourthDesc = `[4th DOWN CONVERSION] ${offSkill.rb1.name} powers ahead for +${fourthYards} yds to move the chains!`;
           } else {
             driveActive = false;
             driveResult = 'Turnover on Downs';
-            description = `[4th DOWN STOP] ${defenseTeam.name}'s front holds on 4th down! Turnover on downs!`;
+            applyStatDelta(fourthDeltas, offSkill.rb1, offenseTeam.id, { rushAttempts: 1, rushYards: 0 });
+            applyStatDelta(fourthDeltas, fourthRunEval.keyDefender, defenseTeam.id, { tackles: 1 });
+            fourthDesc = `[4th DOWN STOP] ${fourthRunEval.keyDefender.name} & ${defenseTeam.name}'s front stuff ${offSkill.rb1.name} on 4th down! Turnover on downs!`;
           }
         } else if (canFg) {
+          fourthType = 'FieldGoal';
           driveActive = false;
-          const kLog = getLog(k, offenseTeam.id);
-          kLog.stats.fgAtt = (kLog.stats.fgAtt || 0) + 1;
           const distPenalty = Math.max(0, fgDist - 32) * 0.012;
           const accBonus = (kickAcc - 80) * 0.008;
           const fgProb = clamp(0.94 - distPenalty + accBonus, 0.35, 0.99);
 
           if (Math.random() < fgProb) {
-            kLog.stats.fgMade = (kLog.stats.fgMade || 0) + 1;
+            applyStatDelta(fourthDeltas, k, offenseTeam.id, { fgAtt: 1, fgMade: 1 });
             driveResult = 'Field Goal';
-            const pts = 3;
+            fourthPts = 3;
             if (offenseTeam.id === homeTeam.id) {
-              homeScore += pts;
-              homeQuarterScores[currentQuarter - 1] += pts;
+              state.homeScore += 3;
+              state.homeQuarterScores[currentQuarter - 1] += 3;
             } else {
-              awayScore += pts;
-              awayQuarterScores[currentQuarter - 1] += pts;
+              state.awayScore += 3;
+              state.awayQuarterScores[currentQuarter - 1] += 3;
             }
-            description = `FIELD GOAL GOOD! ${k.name} drills the ${fgDist}-yard field goal!`;
+            fourthDesc = `FIELD GOAL GOOD! ${k.name} drills the ${fgDist}-yard field goal!`;
           } else {
+            applyStatDelta(fourthDeltas, k, offenseTeam.id, { fgAtt: 1 });
             driveResult = 'Turnover on Downs';
-            description = `FIELD GOAL MISSED! ${k.name}'s ${fgDist}-yard attempt sails wide.`;
+            fourthDesc = `FIELD GOAL MISSED! ${k.name}'s ${fgDist}-yard attempt sails wide.`;
           }
         } else {
+          fourthType = 'Punt';
           driveActive = false;
           driveResult = 'Punt';
-          description = `${offenseTeam.name} punts the ball away on 4th & ${distance}.`;
+          fourthDesc = `${offenseTeam.name} punts the ball away on 4th & ${distance}.`;
         }
-      }
 
-      if (isTurnover && driveResult === 'Punt') {
-        driveActive = false;
-        driveResult = 'Interception';
+        drivePlays.push({
+          playId: `play_${state.driveCount}_${drivePlays.length + 1}`,
+          quarter: currentQuarter,
+          timeRemaining: timeStr,
+          down: 4,
+          distance,
+          yardLine,
+          possessionTeamId: offenseTeam.id,
+          playType: fourthType,
+          description: fourthDesc,
+          yardsGained: fourthYards,
+          isFirstDown: fourthFirst,
+          isTouchdown: false,
+          isTurnover: false,
+          isSack: false,
+          isExplosivePlay: false,
+          involvedPlayers: {},
+          scoreChange: { homeScore: state.homeScore, awayScore: state.awayScore },
+          statDeltas: fourthDeltas,
+          possessionSecs: 0,
+          pointsScored: fourthPts,
+        });
       }
-
-      drivePlays.push({
-        playId: `play_${driveCount}_${drivePlays.length + 1}`,
-        quarter: currentQuarter,
-        timeRemaining: timeStr,
-        down,
-        distance,
-        yardLine,
-        possessionTeamId: offenseTeam.id,
-        playType,
-        description,
-        yardsGained,
-        isFirstDown,
-        isTouchdown,
-        isTurnover,
-        isSack,
-        isExplosivePlay: isExplosive,
-        counterTriggered,
-        involvedPlayers: {},
-        scoreChange: { homeScore, awayScore },
-      });
     }
 
     const driveEndTime = `${Math.floor(secondsRemainingInQuarter / 60)}:${(secondsRemainingInQuarter % 60).toString().padStart(2, '0')}`;
     const driveMins = Math.floor(driveSeconds / 60);
     const driveRemSecs = driveSeconds % 60;
-    drives.push({
-      driveNumber: driveCount,
+    state.drives.push({
+      driveNumber: state.driveCount,
       possessionTeamId: offenseTeam.id,
       startQuarter: startQ,
       startTime: driveStartTime,
       startYardLine: 25,
-      endQuarter: Math.min(4, currentQuarter),
+      endQuarter: Math.min(endQuarter, currentQuarter),
       endTime: driveEndTime,
       endYardLine: yardLine,
       playCount: drivePlays.length,
@@ -912,60 +1231,172 @@ export function simulateGame(
       plays: drivePlays,
     });
 
-    if (currentQuarter > 4 || driveCount >= 32) break;
-    currentPossessionTeamId = offenseTeam.id === homeTeam.id ? awayTeam.id : homeTeam.id;
+    if (currentQuarter > endQuarter || state.driveCount >= maxDriveLimit) break;
+    state.currentPossessionTeamId = offenseTeam.id === homeTeam.id ? awayTeam.id : homeTeam.id;
   }
+}
 
-  let homePassYds = 0, homeRushYds = 0, homeSacks = 0, homeTurnovers = 0;
-  let awayPassYds = 0, awayRushYds = 0, awaySacks = 0, awayTurnovers = 0;
+/**
+ * Simulates Q1 and Q2 and pauses cleanly at Halftime so the Head Coach
+ * can inspect the live halftime box score and apply 1 Offensive + 1 Defensive adjustment.
+ */
+export function simulateFirstHalf(
+  userTeam: Team,
+  opponentTeam: Team,
+  gameplan: Gameplan,
+  coach: CoachProfile,
+  isUserHome: boolean = true
+): HalftimeState {
+  const homeTeam = isUserHome ? userTeam : opponentTeam;
+  const awayTeam = isUserHome ? opponentTeam : userTeam;
+  const difficulty = coach.difficulty || 'Medium';
+  const oppGameplan = generateOpponentGameplan(opponentTeam, userTeam, gameplan, difficulty);
+  const openingPossessionTeamId = isUserHome ? awayTeam.id : homeTeam.id;
 
-  playerLogs.forEach(log => {
-    if (log.teamId === homeTeam.id) {
-      homePassYds += log.stats.passYards || 0;
-      homeRushYds += log.stats.rushYards || 0;
-      homeSacks += log.stats.sacks || 0;
-      homeTurnovers += log.stats.interceptionsThrown || 0;
-    } else {
-      awayPassYds += log.stats.passYards || 0;
-      awayRushYds += log.stats.rushYards || 0;
-      awaySacks += log.stats.sacks || 0;
-      awayTurnovers += log.stats.interceptionsThrown || 0;
-    }
-  });
-
-  const formatTop = (secs: number) => `${Math.floor(secs / 60)}:${(secs % 60).toString().padStart(2, '0')}`;
-
-  const boxScore: BoxScore = {
-    homeTeamId: homeTeam.id,
-    awayTeamId: awayTeam.id,
-    homeScore,
-    awayScore,
-    homeQuarterScores,
-    awayQuarterScores,
-    totalYards: { home: homePassYds + homeRushYds, away: awayPassYds + awayRushYds },
-    passingYards: { home: homePassYds, away: awayPassYds },
-    rushingYards: { home: homeRushYds, away: awayRushYds },
-    firstDowns: {
-      home: drives.filter(d => d.possessionTeamId === homeTeam.id).reduce((s, d) => s + d.plays.filter(p => p.isFirstDown).length, 0),
-      away: drives.filter(d => d.possessionTeamId === awayTeam.id).reduce((s, d) => s + d.plays.filter(p => p.isFirstDown).length, 0),
-    },
-    turnovers: { home: homeTurnovers, away: awayTurnovers },
-    sacks: { home: homeSacks, away: awaySacks },
-    timeOfPossession: { home: formatTop(homePossessionSecs), away: formatTop(awayPossessionSecs) },
-    playerGameLogs: Array.from(playerLogs.values()),
-    drives,
+  const state: InternalSimState = {
+    userTeam,
+    opponentTeam,
+    oppGameplan,
+    coach,
+    isUserHome,
+    homeTeam,
+    awayTeam,
+    openingPossessionTeamId,
+    currentPossessionTeamId: openingPossessionTeamId,
+    homeScore: 0,
+    awayScore: 0,
+    homeQuarterScores: [0, 0, 0, 0],
+    awayQuarterScores: [0, 0, 0, 0],
+    homePossessionSecs: 0,
+    awayPossessionSecs: 0,
+    driveCount: 0,
+    drives: [],
+    playerLogs: new Map(),
+    counterExecutionsCount: 0,
+    favorableMatchupSnaps: 0,
+    totalUserSnaps: 0,
+    userRb1Carries: 0,
+    userGadgetCarries: 0,
+    userWr1Targets: 0,
+    opponentWr1Catches: 0,
   };
 
-  const matchupWinRate = totalUserSnaps > 0 ? Math.round((favorableMatchupSnaps / totalUserSnaps) * 100) : 50;
-  const userWon = (isUserHome && homeScore > awayScore) || (!isUserHome && awayScore > homeScore);
+  runHalfSimulation(state, gameplan, 1, 2);
+
+  const firstHalfBoxScore = buildBoxScoreFromState(state);
+  const firstHalfPlays: PlayEvent[] = [];
+  firstHalfBoxScore.drives.forEach(d => d.plays.forEach(p => firstHalfPlays.push(p)));
+
+  return {
+    userTeam,
+    opponentTeam,
+    firstHalfGameplan: gameplan,
+    oppGameplan,
+    coach,
+    isUserHome,
+    openingPossessionTeamId,
+    homeScore: state.homeScore,
+    awayScore: state.awayScore,
+    homeQuarterScores: [...state.homeQuarterScores],
+    awayQuarterScores: [...state.awayQuarterScores],
+    homePossessionSecs: state.homePossessionSecs,
+    awayPossessionSecs: state.awayPossessionSecs,
+    driveCount: state.driveCount,
+    drives: state.drives.map(d => ({ ...d, plays: [...d.plays] })),
+    playerLogs: Array.from(state.playerLogs.values()).map(l => ({ ...l, stats: { ...l.stats } })),
+    counterExecutionsCount: state.counterExecutionsCount,
+    favorableMatchupSnaps: state.favorableMatchupSnaps,
+    totalUserSnaps: state.totalUserSnaps,
+    userRb1Carries: state.userRb1Carries,
+    userGadgetCarries: state.userGadgetCarries,
+    userWr1Targets: state.userWr1Targets,
+    opponentWr1Catches: state.opponentWr1Catches,
+    firstHalfPlays,
+    firstHalfBoxScore,
+  };
+}
+
+/**
+ * Applies the coach's 1 Offensive + 1 Defensive halftime adjustment and simulates Q3 & Q4
+ * from the exact halftime state to produce the final SimResult.
+ */
+export function simulateSecondHalf(
+  halftime: HalftimeState,
+  adjustment?: HalftimeAdjustment | null
+): SimResult {
+  const { userTeam, opponentTeam, coach, isUserHome, oppGameplan } = halftime;
+  const homeTeam = isUserHome ? userTeam : opponentTeam;
+  const awayTeam = isUserHome ? opponentTeam : userTeam;
+
+  const secondHalfGameplan = applyHalftimeAdjustment(
+    halftime.firstHalfGameplan,
+    userTeam,
+    adjustment
+  );
+
+  // Team that kicked off Q1 receives the Q3 opening kickoff
+  const q3ReceivingTeamId =
+    halftime.openingPossessionTeamId === homeTeam.id ? awayTeam.id : homeTeam.id;
+
+  const state: InternalSimState = {
+    userTeam,
+    opponentTeam,
+    oppGameplan,
+    coach,
+    isUserHome,
+    homeTeam,
+    awayTeam,
+    openingPossessionTeamId: halftime.openingPossessionTeamId,
+    currentPossessionTeamId: q3ReceivingTeamId,
+    homeScore: halftime.homeScore,
+    awayScore: halftime.awayScore,
+    homeQuarterScores: [...halftime.homeQuarterScores],
+    awayQuarterScores: [...halftime.awayQuarterScores],
+    homePossessionSecs: halftime.homePossessionSecs,
+    awayPossessionSecs: halftime.awayPossessionSecs,
+    driveCount: halftime.driveCount,
+    drives: halftime.drives.map(d => ({ ...d, plays: [...d.plays] })),
+    playerLogs: clonePlayerLogs(halftime.playerLogs),
+    counterExecutionsCount: halftime.counterExecutionsCount,
+    favorableMatchupSnaps: halftime.favorableMatchupSnaps,
+    totalUserSnaps: halftime.totalUserSnaps,
+    userRb1Carries: halftime.userRb1Carries,
+    userGadgetCarries: halftime.userGadgetCarries,
+    userWr1Targets: halftime.userWr1Targets,
+    opponentWr1Catches: halftime.opponentWr1Catches,
+  };
+
+  runHalfSimulation(state, secondHalfGameplan, 3, 4);
+
+  const boxScore = buildBoxScoreFromState(state);
+  const userCoherence = evaluateSchemeCoherence(secondHalfGameplan, userTeam);
+  const userSkill = getSkillPlayers(userTeam);
+  const oppSkill = getSkillPlayers(opponentTeam);
+
+  const rb1TargetCarries =
+    secondHalfGameplan.skillTouches?.find(t => t.playerId === userSkill.rb1.id)?.targetCarries ?? 18;
+  const gadgetPlan = secondHalfGameplan.gadgetRusher;
+  const gadgetTargetCarries = gadgetPlan && gadgetPlan.targetCarries > 0 ? gadgetPlan.targetCarries : 0;
+  const gadgetPlayer = gadgetPlan
+    ? userTeam.roster.find(p => p.id === gadgetPlan.playerId) || null
+    : null;
+
+  const matchupWinRate =
+    state.totalUserSnaps > 0
+      ? Math.round((state.favorableMatchupSnaps / state.totalUserSnaps) * 100)
+      : 50;
+  const userWon =
+    (isUserHome && state.homeScore > state.awayScore) ||
+    (!isUserHome && state.awayScore > state.homeScore);
   const conflictCount = userCoherence.diagnostics.filter(d => d.severity === 'conflict').length;
   const baseXp = 250;
   const resultBonus = userWon ? 350 : 100;
-  const gameplanCounterBonus = counterExecutionsCount * 55 + (matchupWinRate >= 55 ? 120 : 30);
-  const touchesFulfillmentBonus = Math.abs(userRb1Carries - rb1TargetCarries) <= 5 ? 150 : 50;
-  const defensiveLockdownBonus = opponentWr1Catches <= 5 ? 150 : 40;
+  const gameplanCounterBonus = state.counterExecutionsCount * 55 + (matchupWinRate >= 55 ? 120 : 30);
+  const touchesFulfillmentBonus = Math.abs(state.userRb1Carries - rb1TargetCarries) <= 5 ? 150 : 50;
+  const defensiveLockdownBonus = state.opponentWr1Catches <= 5 ? 150 : 40;
 
-  const totalXpEarned = baseXp + resultBonus + gameplanCounterBonus + touchesFulfillmentBonus + defensiveLockdownBonus;
+  const totalXpEarned =
+    baseXp + resultBonus + gameplanCounterBonus + touchesFulfillmentBonus + defensiveLockdownBonus;
 
   const oldXp = coach.xp;
   let newXp = oldXp + totalXpEarned;
@@ -981,20 +1412,28 @@ export function simulateGame(
     xpReq = Math.floor(xpReq * 1.25);
   }
 
+  const hasOffAdj = adjustment && adjustment.offense.category !== 'none';
+  const hasDefAdj = adjustment && adjustment.defense.category !== 'none';
+  const halftimeNote =
+    hasOffAdj || hasDefAdj
+      ? `Halftime Adjustments Applied: Offense → ${hasOffAdj ? adjustment!.offense.label : 'No Change'} | Defense → ${hasDefAdj ? adjustment!.defense.label : 'No Change'}.`
+      : null;
+
   const gameplanNotes: string[] = [
-    `Game Result: ${userWon ? 'VICTORY' : 'DEFEAT'} — Created favorable attribute matchups on ${matchupWinRate}% of snaps (${favorableMatchupSnaps}/${totalUserSnaps}).`,
+    `Game Result: ${userWon ? 'VICTORY' : 'DEFEAT'} — Created favorable attribute matchups on ${matchupWinRate}% of snaps (${state.favorableMatchupSnaps}/${state.totalUserSnaps}).`,
     `Opponent Gameplan: ${opponentTeam.name} ran ${oppGameplan.offensiveStyle} (${oppGameplan.personnelPackage.split(' ')[0]} Pers.) on offense and ${oppGameplan.defensivePrimaryCoverage} (${oppGameplan.defensiveBlitzRate}) on defense.`,
+    ...(halftimeNote ? [halftimeNote] : []),
     conflictCount > 0
       ? `⚠️ Scheme Conflicts Hurt Execution: ${userCoherence.diagnostics.filter(d => d.severity === 'conflict').map(d => d.title).join(' | ')}`
       : `Clean Scheme Coherence: Zero conflicting alignments or blitz/coverage breakdowns.`,
-    `Touch Distribution: ${userSkill.rb1.name} logged ${userRb1Carries} carries (target: ${rb1TargetCarries}); ${userSkill.wr1.name} drew ${userWr1Targets} targets.${
+    `Touch Distribution: ${userSkill.rb1.name} logged ${state.userRb1Carries} carries (target: ${rb1TargetCarries}); ${userSkill.wr1.name} drew ${state.userWr1Targets} targets.${
       gadgetPlayer && gadgetTargetCarries > 0
-        ? ` Gadget Rusher ${gadgetPlayer.name} (${gadgetPlan?.usageStyle}) logged ${userGadgetCarries} carries (target: ${gadgetTargetCarries}).`
+        ? ` Gadget Rusher ${gadgetPlayer.name} (${gadgetPlan?.usageStyle}) logged ${state.userGadgetCarries} carries (target: ${gadgetTargetCarries}).`
         : ''
     }`,
-    opponentWr1Catches <= 5
-      ? `Defensive Coverage Win: Held ${oppSkill.wr1.name} to ${opponentWr1Catches} receptions.`
-      : `Coverage Alert: ${oppSkill.wr1.name} caught ${opponentWr1Catches} passes — review Opponent Threat Mitigation before next week.`,
+    state.opponentWr1Catches <= 5
+      ? `Defensive Coverage Win: Held ${oppSkill.wr1.name} to ${state.opponentWr1Catches} receptions.`
+      : `Coverage Alert: ${oppSkill.wr1.name} caught ${state.opponentWr1Catches} passes — review Opponent Threat Mitigation before next week.`,
   ];
 
   const xpDebrief: CoachXpDebrief = {
@@ -1024,7 +1463,8 @@ export function simulateGame(
       gamesCoached: coach.stats.gamesCoached + 1,
       wins: coach.stats.wins + (userWon ? 1 : 0),
       losses: coach.stats.losses + (userWon ? 0 : 1),
-      gameplanMasteryBadges: coach.stats.gameplanMasteryBadges + (matchupWinRate >= 55 && conflictCount === 0 ? 1 : 0),
+      gameplanMasteryBadges:
+        coach.stats.gameplanMasteryBadges + (matchupWinRate >= 55 && conflictCount === 0 ? 1 : 0),
     },
   };
 
@@ -1034,8 +1474,8 @@ export function simulateGame(
       ...userTeam.record,
       wins: userTeam.record.wins + (userWon ? 1 : 0),
       losses: userTeam.record.losses + (userWon ? 0 : 1),
-      pointsFor: userTeam.record.pointsFor + (isUserHome ? homeScore : awayScore),
-      pointsAgainst: userTeam.record.pointsAgainst + (isUserHome ? awayScore : homeScore),
+      pointsFor: userTeam.record.pointsFor + (isUserHome ? state.homeScore : state.awayScore),
+      pointsAgainst: userTeam.record.pointsAgainst + (isUserHome ? state.awayScore : state.homeScore),
       streak: userWon ? 'W1' : 'L1',
     },
   };
@@ -1046,8 +1486,8 @@ export function simulateGame(
       ...opponentTeam.record,
       wins: opponentTeam.record.wins + (userWon ? 0 : 1),
       losses: opponentTeam.record.losses + (userWon ? 1 : 0),
-      pointsFor: opponentTeam.record.pointsFor + (isUserHome ? awayScore : homeScore),
-      pointsAgainst: opponentTeam.record.pointsAgainst + (isUserHome ? homeScore : awayScore),
+      pointsFor: opponentTeam.record.pointsFor + (isUserHome ? state.awayScore : state.homeScore),
+      pointsAgainst: opponentTeam.record.pointsAgainst + (isUserHome ? state.homeScore : state.awayScore),
       streak: userWon ? 'L1' : 'W1',
     },
   };
@@ -1058,5 +1498,20 @@ export function simulateGame(
     updatedCoach,
     updatedUserTeam,
     updatedOpponentTeam,
+    halftimeAdjustment: adjustment || null,
   };
+}
+
+/**
+ * Full 4-quarter convenience wrapper (runs Q1–Q2 then Q3–Q4 with no halftime changes).
+ */
+export function simulateGame(
+  userTeam: Team,
+  opponentTeam: Team,
+  gameplan: Gameplan,
+  coach: CoachProfile,
+  isUserHome: boolean = true
+): SimResult {
+  const half = simulateFirstHalf(userTeam, opponentTeam, gameplan, coach, isUserHome);
+  return simulateSecondHalf(half, null);
 }

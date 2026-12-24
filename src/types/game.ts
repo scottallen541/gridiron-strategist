@@ -1,5 +1,59 @@
 import { PlayerStats } from './player';
 
+export interface PlayStatDelta {
+  playerId: string;
+  playerName: string;
+  position: string;
+  teamId: string;
+  passAttempts?: number;
+  passCompletions?: number;
+  passYards?: number;
+  passTDs?: number;
+  interceptionsThrown?: number;
+  rushAttempts?: number;
+  rushYards?: number;
+  rushTDs?: number;
+  targets?: number;
+  receptions?: number;
+  recYards?: number;
+  recTDs?: number;
+  tackles?: number;
+  sacks?: number;
+  interceptions?: number;
+  forcedFumbles?: number;
+  fgMade?: number;
+  fgAtt?: number;
+}
+
+export type HalftimeOffenseCategory =
+  | 'none'
+  | 'offensiveStyle'
+  | 'personnelPackage'
+  | 'formationAlignment'
+  | 'tempo'
+  | 'featureWeapon';
+
+export type HalftimeDefenseCategory =
+  | 'none'
+  | 'defensivePrimaryCoverage'
+  | 'defensiveBlitzRate'
+  | 'stopTheRunPriority'
+  | 'bracketWr1'
+  | 'frontPackage';
+
+export interface HalftimeAdjustment {
+  offense: {
+    category: HalftimeOffenseCategory;
+    value: string;
+    label: string;
+  };
+  defense: {
+    category: HalftimeDefenseCategory;
+    value: string;
+    label: string;
+  };
+}
+
 export interface PlayEvent {
   playId: string;
   quarter: number;
@@ -29,6 +83,10 @@ export interface PlayEvent {
     homeScore: number;
     awayScore: number;
   };
+  /** Per-play telemetry for real-time Live Box Score aggregation */
+  statDeltas?: PlayStatDelta[];
+  possessionSecs?: number;
+  pointsScored?: number;
 }
 
 export interface DriveEvent {

@@ -30,6 +30,8 @@ export interface PlayerAttributes {
 
 export interface PlayerStats {
   gamesPlayed: number;
+  passAttempts?: number;
+  passCompletions?: number;
   passYards: number;
   passTDs: number;
   interceptionsThrown: number;
