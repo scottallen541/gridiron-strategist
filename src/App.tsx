@@ -11,7 +11,7 @@ import { INITIAL_TEAMS } from './data/teamsData';
 import { generateDraftClass, generateInitialDraftPicks } from './engine/draftEngine';
 import { generateLeagueSchedule, simulateLeagueWeek } from './engine/seasonEngine';
 import { generateScoutingReport } from './engine/scoutingEngine';
-import { SimResult } from './engine/simulationEngine';
+import { SimResult, HalftimeState } from './engine/simulationEngine';
 
 // Components
 import { Header } from './components/Header';
@@ -120,6 +120,11 @@ export const App: React.FC = () => {
 
   const [seasonYear, setSeasonYear] = useState<number>(2026);
 
+  // Lock completed weekly games & in-progress 1st-half sessions by "season_week" so a week can NEVER be replayed or re-rolled
+  const [completedWeekResults, setCompletedWeekResults] = useState<Record<string, SimResult>>({});
+  const [weekHalftimeStates, setWeekHalftimeStates] = useState<Record<string, HalftimeState>>({});
+  const currentWeekKey = `${seasonYear}_W${currentWeek}`;
+
   // Weekly Gameplan
   const [gameplan, setGameplan] = useState<Gameplan>({
     teamId: userTeam.id,
@@ -169,8 +174,15 @@ export const App: React.FC = () => {
     setScoutingReport(generateScoutingReport(opponentTeam, userTeam, updatedCoach));
   };
 
-  // Game completed handler
+  // Game completed handler (strictly idempotent per season/week — prevents replay exploit)
   const handleGameCompleted = (simResult: SimResult) => {
+    if (completedWeekResults[currentWeekKey]) return;
+
+    setCompletedWeekResults(prev => ({
+      ...prev,
+      [currentWeekKey]: simResult,
+    }));
+
     setCoach(simResult.updatedCoach);
     setAllTeams(prev =>
       prev.map(t => {
@@ -179,6 +191,16 @@ export const App: React.FC = () => {
         return t;
       })
     );
+
+    if (currentMatchup) {
+      setSchedule(prev =>
+        prev.map(g =>
+          g.id === currentMatchup.id
+            ? { ...g, isCompleted: true, boxScore: simResult.boxScore }
+            : g
+        )
+      );
+    }
   };
 
   // Advance week handler
@@ -186,7 +208,7 @@ export const App: React.FC = () => {
     // Simulate rest of the league for this week
     const currentMatchupId = currentMatchup?.id;
     const { updatedGames, updatedTeams } = simulateLeagueWeek(currentWeek, schedule, allTeams, currentMatchupId);
-    
+
     setSchedule(updatedGames);
     setAllTeams(updatedTeams);
 
@@ -194,12 +216,21 @@ export const App: React.FC = () => {
     setCurrentWeek(nextWeek);
     setScoutingPoints(prev => prev + 45); // Weekly scouting budget
 
+    const nextWeekMatch = updatedGames.find(
+      g => g.week === nextWeek && (g.homeTeamId === userTeam.id || g.awayTeamId === userTeam.id)
+    );
+    const nextOppId = nextWeekMatch
+      ? nextWeekMatch.homeTeamId === userTeam.id
+        ? nextWeekMatch.awayTeamId
+        : nextWeekMatch.homeTeamId
+      : opponentTeam.id;
+
     // Advance gameplan to next week while preserving user's installed scheme & settings
     setGameplan(prev => ({
       ...prev,
       teamId: userTeam.id,
       week: nextWeek,
-      opponentTeamId: opponentTeam.id,
+      opponentTeamId: nextOppId,
       maxInstallSlots: coach.skills['prep_t2'] ? 2 : 1,
       installedPlays: [],
       gameplanReadinessScore: 70,
@@ -532,6 +563,8 @@ export const App: React.FC = () => {
     setUserTeamId(teamId);
     setCurrentWeek(1);
     setSeasonYear(2026);
+    setCompletedWeekResults({});
+    setWeekHalftimeStates({});
     setProspects(generateDraftClass());
     setAllPicks(generateInitialDraftPicks(freshTeams.map(t => t.id)));
     setScoutingPoints(60);
@@ -721,6 +754,11 @@ export const App: React.FC = () => {
             gameplan={gameplan}
             coach={coach}
             currentWeek={currentWeek}
+            completedResult={completedWeekResults[currentWeekKey] || null}
+            savedHalftimeState={weekHalftimeStates[currentWeekKey] || null}
+            onSaveHalftimeState={(hs) =>
+              setWeekHalftimeStates(prev => ({ ...prev, [currentWeekKey]: hs }))
+            }
             onGameCompleted={handleGameCompleted}
             onAdvanceWeek={handleAdvanceWeek}
             onOpenSkillTree={() => setActiveTab('coachTree')}

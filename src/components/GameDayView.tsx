@@ -38,6 +38,9 @@ interface GameDayViewProps {
   gameplan: Gameplan;
   coach: CoachProfile;
   currentWeek: number;
+  completedResult: SimResult | null;
+  savedHalftimeState: HalftimeState | null;
+  onSaveHalftimeState: (halftimeState: HalftimeState) => void;
   onGameCompleted: (simResult: SimResult) => void;
   onAdvanceWeek: () => void;
   onOpenSkillTree: () => void;
@@ -59,13 +62,16 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
   gameplan,
   coach,
   currentWeek,
+  completedResult,
+  savedHalftimeState,
+  onSaveHalftimeState,
   onGameCompleted,
   onAdvanceWeek,
   onOpenSkillTree,
 }) => {
-  const [halftimeState, setHalftimeState] = useState<HalftimeState | null>(null);
-  const [simResult, setSimResult] = useState<SimResult | null>(null);
-  const [phase, setPhase] = useState<SimPhase>('first_half');
+  const [halftimeState, setHalftimeState] = useState<HalftimeState | null>(savedHalftimeState);
+  const [simResult, setSimResult] = useState<SimResult | null>(completedResult);
+  const [phase, setPhase] = useState<SimPhase>(completedResult ? 'final' : 'first_half');
   const [allPlays, setAllPlays] = useState<PlayEvent[]>([]);
   const [currentPlayIndex, setCurrentPlayIndex] = useState<number>(0);
   const [isPlayingAuto, setIsPlayingAuto] = useState<boolean>(false);
@@ -76,24 +82,53 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
   const [offValue, setOffValue] = useState<string>('');
   const [defCategory, setDefCategory] = useState<HalftimeDefenseCategory>('none');
   const [defValue, setDefValue] = useState<string>('');
-  const [appliedAdjustment, setAppliedAdjustment] = useState<HalftimeAdjustment | null>(null);
+  const [appliedAdjustment, setAppliedAdjustment] = useState<HalftimeAdjustment | null>(
+    completedResult?.halftimeAdjustment || null
+  );
 
   const userSkill = useMemo(() => getSkillPlayers(userTeam), [userTeam]);
   const oppSkill = useMemo(() => getSkillPlayers(opponentTeam), [opponentTeam]);
 
   const startSimulation = () => {
-    const firstHalf = simulateFirstHalf(userTeam, opponentTeam, gameplan, coach, true);
-    setHalftimeState(firstHalf);
-    setSimResult(null);
-    setAllPlays(firstHalf.firstHalfPlays);
-    setCurrentPlayIndex(0);
-    setPhase('first_half');
     setIsPlayingAuto(false);
     setOffCategory('none');
     setOffValue('');
     setDefCategory('none');
     setDefValue('');
+
+    // 1. If this week is ALREADY completed, restore the locked Final Recap (never re-sim!)
+    if (completedResult) {
+      const fullPlays: PlayEvent[] = [];
+      completedResult.boxScore.drives.forEach(d => d.plays.forEach(p => fullPlays.push(p)));
+      setSimResult(completedResult);
+      setHalftimeState(savedHalftimeState);
+      setAllPlays(fullPlays);
+      setCurrentPlayIndex(Math.max(0, fullPlays.length - 1));
+      setAppliedAdjustment(completedResult.halftimeAdjustment || null);
+      setPhase('final');
+      return;
+    }
+
+    // 2. If 1st half was already generated for this week, restore it without re-rolling!
+    if (savedHalftimeState) {
+      setHalftimeState(savedHalftimeState);
+      setSimResult(null);
+      setAllPlays(savedHalftimeState.firstHalfPlays);
+      setCurrentPlayIndex(Math.max(0, savedHalftimeState.firstHalfPlays.length - 1));
+      setAppliedAdjustment(null);
+      setPhase('halftime');
+      return;
+    }
+
+    // 3. Fresh week kickoff: simulate 1st half once and lock it in parent state
+    const firstHalf = simulateFirstHalf(userTeam, opponentTeam, gameplan, coach, true);
+    onSaveHalftimeState(firstHalf);
+    setHalftimeState(firstHalf);
+    setSimResult(null);
+    setAllPlays(firstHalf.firstHalfPlays);
+    setCurrentPlayIndex(0);
     setAppliedAdjustment(null);
+    setPhase('first_half');
   };
 
   useEffect(() => {
@@ -320,7 +355,7 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
     [allPlays, currentPlayIndex]
   );
 
-  if (!halftimeState || allPlays.length === 0) {
+  if ((!halftimeState && !simResult) || allPlays.length === 0) {
     return (
       <div className="draft-panel p-12 text-center text-[#4E565E]">
         <RefreshCw className="w-8 h-8 animate-spin mx-auto text-[#1D4ED8] mb-3" />
@@ -784,14 +819,14 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
                 </div>
               </div>
 
-              {simResult.xpDebrief.skillPointsAwarded > 0 && (
+              {coach.skillPoints > 0 && (
                 <button
                   type="button"
                   onClick={onOpenSkillTree}
                   className="bg-[#C81E35] hover:bg-[#14171A] text-[#FAFBF9] font-heading text-xs font-bold uppercase px-4 py-2 rounded-[2px] transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   <Zap className="w-3.5 h-3.5 fill-current" />
-                  <span>Spend Skill Points</span>
+                  <span>Spend Skill Points ({coach.skillPoints})</span>
                 </button>
               )}
             </div>
