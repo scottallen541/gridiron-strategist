@@ -2,21 +2,18 @@ import React, { useState, useEffect } from 'react';
 import { Team } from '../types/team';
 import { Gameplan } from '../types/gameplan';
 import { CoachProfile } from '../types/coach';
-import { BoxScore, PlayEvent, CoachXpDebrief } from '../types/game';
+import { PlayEvent } from '../types/game';
 import { simulateGame, SimResult } from '../engine/simulationEngine';
+import { TeamLogo, TeamWatermark } from './TeamLogo';
 import confetti from 'canvas-confetti';
-import { 
-  Play, 
-  FastForward, 
-  CheckCircle, 
-  Award, 
-  ShieldCheck, 
-  Zap, 
-  ChevronRight, 
-  RefreshCw, 
-  RotateCcw,
-  Sparkles,
-  Sliders
+import {
+  Play,
+  FastForward,
+  Award,
+  ShieldCheck,
+  Zap,
+  ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
 
 interface GameDayViewProps {
@@ -43,17 +40,14 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
   const [simResult, setSimResult] = useState<SimResult | null>(null);
   const [currentPlayIndex, setCurrentPlayIndex] = useState<number>(0);
   const [isPlayingAuto, setIsPlayingAuto] = useState<boolean>(false);
-  const [playSpeedMs, setPlaySpeedMs] = useState<number>(800);
+  const [playSpeedMs] = useState<number>(800);
   const [isGameOver, setIsGameOver] = useState<boolean>(false);
-
-  // Flatten all plays from all drives
   const [allPlays, setAllPlays] = useState<PlayEvent[]>([]);
 
-  // Run simulation once when component mounts or resets
   const startSimulation = () => {
     const result = simulateGame(userTeam, opponentTeam, gameplan, coach, true);
     setSimResult(result);
-    
+
     const plays: PlayEvent[] = [];
     result.boxScore.drives.forEach(drive => {
       drive.plays.forEach(p => plays.push(p));
@@ -68,7 +62,6 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
     startSimulation();
   }, [userTeam.id, opponentTeam.id, currentWeek]);
 
-  // Auto-play timer
   useEffect(() => {
     if (!isPlayingAuto || isGameOver || allPlays.length === 0) return;
 
@@ -77,7 +70,6 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
         if (prev >= allPlays.length - 1) {
           setIsGameOver(true);
           setIsPlayingAuto(false);
-          // Trigger confetti if user won
           if (simResult && simResult.boxScore.homeScore > simResult.boxScore.awayScore) {
             confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
           }
@@ -117,9 +109,9 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
 
   if (!simResult || allPlays.length === 0) {
     return (
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center text-slate-400">
-        <RefreshCw className="w-8 h-8 animate-spin mx-auto text-blue-500 mb-3" />
-        <p className="text-sm font-bold text-white">Generating game day simulation...</p>
+      <div className="draft-panel p-12 text-center text-[#4E565E]">
+        <RefreshCw className="w-8 h-8 animate-spin mx-auto text-[#1D4ED8] mb-3" />
+        <p className="font-heading text-sm font-bold uppercase text-[#14171A]">Generating game day simulation...</p>
       </div>
     );
   }
@@ -127,182 +119,178 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
   const currentPlay = allPlays[currentPlayIndex] || allPlays[0];
   const boxScore = simResult.boxScore;
 
-  // Running scores up to current play
   const currentHomeScore = currentPlay.scoreChange ? currentPlay.scoreChange.homeScore : 0;
   const currentAwayScore = currentPlay.scoreChange ? currentPlay.scoreChange.awayScore : 0;
-
-  // Field position percentage for visual field (0 = home endzone, 100 = away endzone)
   const ballOnFieldPercent = Math.max(5, Math.min(95, currentPlay.yardLine));
 
   return (
     <div className="space-y-6 pb-12">
-      
-      {/* SCOREBOARD BUG */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl overflow-hidden relative">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          
+
+      {/* ARCHITECTURAL SCOREBOARD BUG */}
+      <div className="draft-panel reg-corners overflow-hidden relative">
+        <div className="draft-band px-5 py-1.5 flex items-center justify-between font-tech text-[10px] font-bold uppercase text-[#4E565E]">
+          <span>WEEK {String(currentWeek).padStart(2, '0')} // GAME DAY TELEMETRY</span>
+          <span>{userTeam.stadiumName}</span>
+        </div>
+
+        <div className="p-5 flex flex-wrap items-center justify-between gap-5">
           {/* Home Team (User) */}
-          <div className="flex items-center gap-3">
-            <div 
-              className="w-12 h-12 rounded-xl flex items-center justify-center font-black text-xl text-white shadow-md border border-white/20"
-              style={{ backgroundColor: userTeam.colors.primary }}
-            >
-              {userTeam.abbreviation}
-            </div>
+          <div className="flex items-center gap-3.5">
+            <TeamLogo team={userTeam} size="xl" />
             <div>
-              <div className="text-xs uppercase font-extrabold text-blue-400">HOME • YOUR TEAM</div>
-              <div className="text-lg font-black text-white">{userTeam.name}</div>
-              <div className="text-2xl font-black text-white">{currentHomeScore}</div>
+              <div className="font-tech text-[10px] uppercase font-bold text-[#1D4ED8]">HOME • YOUR SQUAD</div>
+              <div className="font-heading text-lg font-bold uppercase text-[#14171A] leading-tight">{userTeam.name}</div>
+              <div className="font-display text-4xl font-bold text-[#14171A] leading-none mt-1">{currentHomeScore}</div>
             </div>
           </div>
 
           {/* Center Game Clock & Situation */}
-          <div className="bg-slate-800/90 border border-slate-700/80 rounded-xl px-5 py-2.5 text-center min-w-[200px] shadow-inner">
-            <div className="text-xs font-black text-amber-400 tracking-wider">
-              {isGameOver ? 'FINAL' : `Q${currentPlay.quarter} • ${currentPlay.timeRemaining}`}
+          <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] px-6 py-3 text-center min-w-[220px]">
+            <div className="font-tech text-xs font-bold text-[#C81E35] tracking-widest uppercase">
+              {isGameOver ? 'FINAL SCORE' : `Q${currentPlay.quarter} • ${currentPlay.timeRemaining}`}
             </div>
-            <div className="text-base font-extrabold text-white mt-0.5">
+            <div className="font-display text-2xl font-bold text-[#14171A] leading-tight mt-0.5">
               {isGameOver ? (
                 currentHomeScore > currentAwayScore ? 'VICTORY' : 'DEFEAT'
               ) : (
-                `${currentPlay.down === 1 ? '1st' : currentPlay.down === 2 ? '2nd' : currentPlay.down === 3 ? '3rd' : '4th'} & ${currentPlay.distance}`
+                `${currentPlay.down === 1 ? '1ST' : currentPlay.down === 2 ? '2ND' : currentPlay.down === 3 ? '3RD' : '4TH'} & ${currentPlay.distance}`
               )}
             </div>
-            <div className="text-[11px] text-slate-400 mt-0.5">
-              Ball on {currentPlay.yardLine <= 50 ? `OWN ${currentPlay.yardLine}` : `OPP ${100 - currentPlay.yardLine}`}
+            <div className="font-tech text-[10px] text-[#4E565E] mt-0.5 uppercase">
+              BALL ON {currentPlay.yardLine <= 50 ? `OWN ${currentPlay.yardLine}` : `OPP ${100 - currentPlay.yardLine}`}
             </div>
           </div>
 
           {/* Away Team (Opponent) */}
-          <div className="flex items-center gap-3 text-right">
+          <div className="flex items-center gap-3.5 text-right">
             <div>
-              <div className="text-xs uppercase font-extrabold text-slate-400">AWAY • OPPONENT</div>
-              <div className="text-lg font-black text-white">{opponentTeam.name}</div>
-              <div className="text-2xl font-black text-white">{currentAwayScore}</div>
+              <div className="font-tech text-[10px] uppercase font-bold text-[#4E565E]">AWAY • OPPONENT</div>
+              <div className="font-heading text-lg font-bold uppercase text-[#14171A] leading-tight">{opponentTeam.name}</div>
+              <div className="font-display text-4xl font-bold text-[#14171A] leading-none mt-1">{currentAwayScore}</div>
             </div>
-            <div 
-              className="w-12 h-12 rounded-xl flex items-center justify-center font-black text-xl text-white shadow-md border border-white/20"
-              style={{ backgroundColor: opponentTeam.colors.primary }}
-            >
-              {opponentTeam.abbreviation}
-            </div>
+            <TeamLogo team={opponentTeam} size="xl" />
           </div>
-
         </div>
       </div>
 
-      {/* 2D INTERACTIVE FOOTBALL FIELD */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg space-y-3">
-        <div className="flex items-center justify-between text-xs text-slate-400 px-1">
-          <span className="font-bold flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-            Live Field Tracking
+      {/* 2D DRAFTING BLUEPRINT FOOTBALL FIELD */}
+      <div className="draft-panel p-4 space-y-3.5">
+        <div className="flex items-center justify-between font-tech text-[11px] text-[#4E565E] px-1">
+          <span className="font-bold text-[#14171A] flex items-center gap-1.5 uppercase">
+            <span className="w-2.5 h-2.5 bg-[#C81E35] inline-block" />
+            Live Tactical Field Tracker
           </span>
-          <span>Drive yard line: <strong>{currentPlay.yardLine}</strong></span>
+          <span>YARD LINE: <strong className="text-[#14171A]">{currentPlay.yardLine}</strong></span>
         </div>
 
-        {/* The Field */}
-        <div className="relative w-full h-32 md:h-36 rounded-xl overflow-hidden border border-emerald-900/60 shadow-inner select-none flex">
-          
+        {/* Blueprint Drafting Field */}
+        <div className="relative w-full h-36 md:h-40 rounded-[2px] overflow-hidden border-[1.5px] border-[#1C2127] select-none flex bg-[#ECEFE9]">
           {/* Home Endzone */}
-          <div 
-            className="w-[10%] h-full flex items-center justify-center font-black text-[10px] md:text-xs text-white uppercase tracking-widest border-r border-white/40"
+          <div
+            className="w-[10%] h-full flex items-center justify-center font-display text-sm md:text-base font-bold text-white uppercase tracking-widest border-r-[1.5px] border-[#1C2127]"
             style={{ backgroundColor: userTeam.colors.primary }}
           >
             <span className="-rotate-90">{userTeam.abbreviation}</span>
           </div>
 
-          {/* Turf (80% width with 10-yard markings) */}
-          <div className="relative w-[80%] h-full bg-gradient-to-r from-emerald-800 via-emerald-700 to-emerald-800 flex justify-between items-center px-4">
-            {/* Yard lines */}
+          {/* Blueprint Grid Field (80% width) */}
+          <div className="relative w-[80%] h-full bg-[#ECEFE9] flex justify-between items-center px-4 overflow-hidden">
+            {/* Supersized Midfield Home Team Watermark */}
+            <TeamWatermark
+              team={userTeam}
+              opacity={0.11}
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28"
+            />
+
             {[10, 20, 30, 40, 50, 40, 30, 20, 10].map((yd, idx) => (
-              <div key={idx} className="relative h-full flex flex-col justify-between items-center opacity-70">
-                <span className="text-[10px] font-black text-white/70">{yd}</span>
-                <div className="w-[1px] h-full bg-white/30" />
-                <span className="text-[10px] font-black text-white/70">{yd}</span>
+              <div key={idx} className="relative h-full flex flex-col justify-between items-center z-10 py-1">
+                <span className="font-tech text-[10px] font-bold text-[#737D87]">{yd}</span>
+                <div className={`w-[1px] flex-1 my-0.5 ${yd === 50 ? 'bg-[#1C2127]/45 w-[1.5px]' : 'bg-[#B8C2B5]'}`} />
+                <span className="font-tech text-[10px] font-bold text-[#737D87]">{yd}</span>
               </div>
             ))}
 
-            {/* Ball Marker */}
-            <div 
-              className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 transition-all duration-300 z-20 flex flex-col items-center"
+            {/* Ball Marker + LOS */}
+            <div
+              className="absolute top-0 bottom-0 -translate-x-1/2 transition-all duration-300 z-20 flex flex-col items-center justify-center"
               style={{ left: `${ballOnFieldPercent}%` }}
             >
-              <div className="w-5 h-5 rounded-full bg-amber-400 border-2 border-slate-950 shadow-lg flex items-center justify-center font-black text-[10px] text-slate-950 animate-bounce">
+              <div className="w-[2px] h-full bg-[#1D4ED8] absolute inset-y-0" />
+              <div className="relative w-6 h-6 rounded-[2px] bg-[#14171A] border-[1.5px] border-[#FAFBF9] shadow flex items-center justify-center text-[11px]">
                 🏈
               </div>
-              <div className="w-1 h-32 bg-amber-400/60 -z-10 absolute top-[-60px]" />
             </div>
 
             {/* First Down Line */}
-            <div 
-              className="absolute top-0 bottom-0 w-[2px] bg-yellow-300 shadow-[0_0_8px_rgba(253,224,71,0.8)] z-10 transition-all duration-300"
+            <div
+              className="absolute top-0 bottom-0 w-[2px] bg-[#C81E35] z-10 transition-all duration-300"
               style={{ left: `${Math.min(95, ballOnFieldPercent + (currentPlay.distance * 0.8))}%` }}
               title="First Down Marker"
             />
           </div>
 
           {/* Away Endzone */}
-          <div 
-            className="w-[10%] h-full flex items-center justify-center font-black text-[10px] md:text-xs text-white uppercase tracking-widest border-l border-white/40"
+          <div
+            className="w-[10%] h-full flex items-center justify-center font-display text-sm md:text-base font-bold text-white uppercase tracking-widest border-l-[1.5px] border-[#1C2127]"
             style={{ backgroundColor: opponentTeam.colors.primary }}
           >
             <span className="rotate-90">{opponentTeam.abbreviation}</span>
           </div>
-
         </div>
 
-        {/* Current Play Callout Box */}
-        <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs font-black px-2 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/30">
-                {currentPlay.playType} • {currentPlay.yardsGained >= 0 ? `+${currentPlay.yardsGained}` : currentPlay.yardsGained} yds
+        {/* Current Play Callout Strip */}
+        <div className="draft-subpanel p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex-1 min-w-[240px]">
+            <div className="flex flex-wrap items-center gap-2 mb-1.5">
+              <span className="font-tech text-[11px] font-bold px-2 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]">
+                {currentPlay.playType.toUpperCase()} • {currentPlay.yardsGained >= 0 ? `+${currentPlay.yardsGained}` : currentPlay.yardsGained} YDS
               </span>
               {currentPlay.isFirstDown && (
-                <span className="text-xs font-black px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/40">
-                  FIRST DOWN!
+                <span className="font-tech text-[11px] font-bold px-2 py-0.5 rounded-[2px] bg-[#B45309]/12 text-[#B45309] border border-[#B45309]">
+                  1ST DOWN
                 </span>
               )}
               {currentPlay.isTouchdown && (
-                <span className="text-xs font-black px-2.5 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 animate-pulse">
-                  🔥 TOUCHDOWN!
+                <span className="font-tech text-[11px] font-bold px-2.5 py-0.5 rounded-[2px] bg-[#C81E35] text-[#FAFBF9]">
+                  TOUCHDOWN
                 </span>
               )}
               {currentPlay.counterTriggered && (
-                <span className="text-xs font-black px-2.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 flex items-center gap-1">
-                  <Zap className="w-3.5 h-3.5 fill-emerald-400 text-emerald-400" />
-                  GAMEPLAN COUNTER: {currentPlay.counterTriggered}
+                <span className="font-tech text-[11px] font-bold px-2.5 py-0.5 rounded-[2px] bg-[#15803D] text-[#FAFBF9] flex items-center gap-1">
+                  <Zap className="w-3 h-3 fill-current" />
+                  COUNTER: {currentPlay.counterTriggered}
                 </span>
               )}
             </div>
-            <p className="text-sm font-bold text-white leading-relaxed">
+            <p className="text-sm font-semibold text-[#14171A] leading-relaxed">
               {currentPlay.description}
             </p>
           </div>
 
           {/* Simulation Controls */}
           {!isGameOver && (
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <button
+                type="button"
                 onClick={handleNextPlay}
                 disabled={isPlayingAuto}
-                className="bg-slate-700 hover:bg-slate-600 disabled:opacity-50 text-white font-bold text-xs px-3.5 py-2 rounded-lg transition-colors flex items-center gap-1.5"
+                className="bg-[#FAFBF9] hover:bg-[#E7EBE4] disabled:opacity-50 text-[#14171A] font-heading font-bold text-xs uppercase px-3.5 py-2 rounded-[2px] border border-[#1C2127] transition-colors flex items-center gap-1 cursor-pointer"
               >
                 <span>Next Play</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
 
               <button
+                type="button"
                 onClick={() => setIsPlayingAuto(!isPlayingAuto)}
-                className={`font-black text-xs px-3.5 py-2 rounded-lg transition-all flex items-center gap-1.5 shadow ${
-                  isPlayingAuto ? 'bg-amber-500 text-slate-950' : 'bg-blue-600 hover:bg-blue-500 text-white'
+                className={`font-heading font-bold text-xs uppercase px-3.5 py-2 rounded-[2px] border transition-colors flex items-center gap-1.5 cursor-pointer ${
+                  isPlayingAuto
+                    ? 'bg-[#B45309] border-[#B45309] text-[#FAFBF9]'
+                    : 'bg-[#1D4ED8] border-[#1D4ED8] hover:bg-[#14171A] hover:border-[#14171A] text-[#FAFBF9]'
                 }`}
               >
                 {isPlayingAuto ? (
-                  <>
-                    <span>Pause</span>
-                  </>
+                  <span>Pause</span>
                 ) : (
                   <>
                     <Play className="w-3.5 h-3.5 fill-current" />
@@ -312,8 +300,9 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
               </button>
 
               <button
+                type="button"
                 onClick={handleSimToEnd}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs px-3.5 py-2 rounded-lg transition-colors flex items-center gap-1.5 shadow"
+                className="bg-[#14171A] hover:bg-[#C81E35] text-[#FAFBF9] font-heading font-bold text-xs uppercase px-3.5 py-2 rounded-[2px] transition-colors flex items-center gap-1.5 cursor-pointer"
               >
                 <FastForward className="w-4 h-4 fill-current" />
                 <span>Sim to End</span>
@@ -323,36 +312,42 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
         </div>
       </div>
 
-      {/* POST-GAME DEBRIEF & COACH XP BREAKDOWN (When Game is Over) */}
+      {/* POST-GAME DEBRIEF & COACH XP BREAKDOWN */}
       {isGameOver && (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-6 animate-in fade-in zoom-in duration-300">
-          
-          {/* Victory Banner */}
-          <div className="text-center space-y-2 pb-4 border-b border-slate-800">
-            <span className="text-xs font-black uppercase tracking-widest text-emerald-400 bg-emerald-950/60 px-3 py-1 rounded-full border border-emerald-800">
-              Week {currentWeek} Official Debrief
+        <div className="draft-panel p-6 space-y-6 relative overflow-hidden">
+          <TeamWatermark
+            team={userTeam}
+            opacity={0.05}
+            className="absolute -right-8 -top-8 w-72 h-72"
+          />
+
+          <div className="text-center space-y-2 pb-5 border-b-[1.5px] border-[#1C2127] relative z-10">
+            <span className="font-tech text-[10px] font-bold uppercase tracking-widest text-[#1D4ED8] bg-[#1D4ED8]/10 px-3 py-1 border border-[#1D4ED8] rounded-[2px]">
+              WEEK {String(currentWeek).padStart(2, '0')} OFFICIAL DEBRIEF
             </span>
-            <h2 className="text-3xl font-black text-white">
-              {boxScore.homeScore > boxScore.awayScore ? 'VICTORY!' : 'TOUGH DEFEAT'}
+            <h2 className={`font-display text-4xl sm:text-5xl font-bold leading-none pt-1 ${
+              boxScore.homeScore > boxScore.awayScore ? 'text-[#15803D]' : 'text-[#C81E35]'
+            }`}>
+              {boxScore.homeScore > boxScore.awayScore ? 'VICTORY' : 'DEFEAT'}
             </h2>
-            <p className="text-sm font-semibold text-slate-300">
-              Final Score: {userTeam.name} {boxScore.homeScore} - {opponentTeam.name} {boxScore.awayScore}
+            <p className="font-tech text-sm font-bold text-[#14171A]">
+              FINAL: {userTeam.name.toUpperCase()} {boxScore.homeScore} — {opponentTeam.name.toUpperCase()} {boxScore.awayScore}
             </p>
           </div>
 
-          {/* COACH XP EARNED & LEVEL UP REPORT */}
-          <div className="bg-gradient-to-br from-slate-800 to-slate-900 border border-blue-500/40 rounded-xl p-5 shadow-lg space-y-4">
+          {/* COACH XP EARNED */}
+          <div className="draft-subpanel border-[#1D4ED8] p-5 space-y-4 relative z-10">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center">
-                  <Award className="w-6 h-6 text-blue-400" />
+                <div className="w-11 h-11 rounded-[2px] bg-[#1D4ED8] text-[#FAFBF9] flex items-center justify-center">
+                  <Award className="w-6 h-6" />
                 </div>
                 <div>
-                  <div className="text-xs uppercase font-extrabold text-blue-400">Coach Progression Rewards</div>
-                  <div className="text-xl font-black text-white flex items-center gap-2">
-                    <span>+{simResult.xpDebrief.totalXpEarned} Coach XP Earned</span>
+                  <div className="font-tech text-[10px] uppercase font-bold text-[#1D4ED8]">Coach Progression Rewards</div>
+                  <div className="font-display text-2xl font-bold text-[#14171A] flex items-center gap-2 flex-wrap">
+                    <span>+{simResult.xpDebrief.totalXpEarned} COACH XP EARNED</span>
                     {simResult.xpDebrief.skillPointsAwarded > 0 && (
-                      <span className="text-xs font-black px-2 py-0.5 rounded bg-amber-500 text-slate-950 animate-bounce">
+                      <span className="font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] bg-[#C81E35] text-[#FAFBF9]">
                         LEVEL UP! +{simResult.xpDebrief.skillPointsAwarded} SKILL PTS
                       </span>
                     )}
@@ -362,46 +357,45 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
 
               {simResult.xpDebrief.skillPointsAwarded > 0 && (
                 <button
+                  type="button"
                   onClick={onOpenSkillTree}
-                  className="bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black px-4 py-2 rounded-xl transition-all shadow flex items-center gap-1.5"
+                  className="bg-[#C81E35] hover:bg-[#14171A] text-[#FAFBF9] font-heading text-xs font-bold uppercase px-4 py-2 rounded-[2px] transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Zap className="w-4 h-4 fill-slate-950" />
-                  <span>Spend Skill Points in Tree</span>
+                  <Zap className="w-3.5 h-3.5 fill-current" />
+                  <span>Spend Skill Points</span>
                 </button>
               )}
             </div>
 
-            {/* XP Breakdown Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs pt-2">
-              <div className="bg-slate-800/80 rounded-lg p-2.5 border border-slate-700/60">
-                <div className="text-slate-400">Base Game XP</div>
-                <div className="text-base font-extrabold text-white">+{simResult.xpDebrief.baseXp} XP</div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs pt-1">
+              <div className="bg-[#FAFBF9] rounded-[2px] p-2.5 border border-[#C8D0C5]">
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Base Game XP</div>
+                <div className="font-tech text-base font-bold text-[#14171A]">+{simResult.xpDebrief.baseXp} XP</div>
               </div>
-              <div className="bg-slate-800/80 rounded-lg p-2.5 border border-slate-700/60">
-                <div className="text-slate-400">Outcome Bonus</div>
-                <div className="text-base font-extrabold text-emerald-400">+{simResult.xpDebrief.resultBonus} XP</div>
+              <div className="bg-[#FAFBF9] rounded-[2px] p-2.5 border border-[#C8D0C5]">
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Outcome Bonus</div>
+                <div className="font-tech text-base font-bold text-[#15803D]">+{simResult.xpDebrief.resultBonus} XP</div>
               </div>
-              <div className="bg-slate-800/80 rounded-lg p-2.5 border border-slate-700/60">
-                <div className="text-slate-400">Gameplan Counters</div>
-                <div className="text-base font-extrabold text-blue-400">+{simResult.xpDebrief.gameplanCounterBonus} XP</div>
+              <div className="bg-[#FAFBF9] rounded-[2px] p-2.5 border border-[#C8D0C5]">
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Gameplan Counters</div>
+                <div className="font-tech text-base font-bold text-[#1D4ED8]">+{simResult.xpDebrief.gameplanCounterBonus} XP</div>
               </div>
-              <div className="bg-slate-800/80 rounded-lg p-2.5 border border-slate-700/60">
-                <div className="text-slate-400">Touch & Coverage Bonus</div>
-                <div className="text-base font-extrabold text-purple-400">
+              <div className="bg-[#FAFBF9] rounded-[2px] p-2.5 border border-[#C8D0C5]">
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Touch &amp; Coverage</div>
+                <div className="font-tech text-base font-bold text-[#B45309]">
                   +{simResult.xpDebrief.touchesFulfillmentBonus + simResult.xpDebrief.defensiveLockdownBonus} XP
                 </div>
               </div>
             </div>
 
-            {/* Gameplan Execution Notes */}
-            <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-3 text-xs space-y-1">
-              <div className="font-bold text-slate-300 uppercase tracking-wide mb-1 flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            <div className="bg-[#FAFBF9] border border-[#C8D0C5] rounded-[2px] p-3 text-xs space-y-1">
+              <div className="font-heading font-bold text-[#14171A] uppercase tracking-wide mb-1 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
                 <span>Gameplan Execution Assessment:</span>
               </div>
               {simResult.xpDebrief.gameplanNotes.map((note, idx) => (
-                <div key={idx} className="text-slate-400 flex items-start gap-1.5">
-                  <span className="text-emerald-400">•</span>
+                <div key={idx} className="text-[#4E565E] flex items-start gap-1.5">
+                  <span className="text-[#15803D] font-bold">•</span>
                   <span>{note}</span>
                 </div>
               ))}
@@ -409,47 +403,46 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
           </div>
 
           {/* BOX SCORE SUMMARY */}
-          <div className="space-y-3">
-            <h3 className="text-sm font-extrabold text-white uppercase tracking-wider">Team Stat Comparison</h3>
+          <div className="space-y-3 relative z-10">
+            <h3 className="font-heading text-xs font-bold text-[#14171A] uppercase tracking-wider">Team Stat Ledger</h3>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3 text-center">
-                <div className="text-slate-400">Total Yards</div>
-                <div className="text-base font-black text-white mt-0.5">
+              <div className="draft-subpanel p-3 text-center">
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Total Yards</div>
+                <div className="font-tech text-base font-bold text-[#14171A] mt-0.5">
                   {boxScore.totalYards.home} vs {boxScore.totalYards.away}
                 </div>
               </div>
-              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3 text-center">
-                <div className="text-slate-400">Passing Yards</div>
-                <div className="text-base font-black text-white mt-0.5">
+              <div className="draft-subpanel p-3 text-center">
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Passing Yards</div>
+                <div className="font-tech text-base font-bold text-[#14171A] mt-0.5">
                   {boxScore.passingYards.home} vs {boxScore.passingYards.away}
                 </div>
               </div>
-              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3 text-center">
-                <div className="text-slate-400">Rushing Yards</div>
-                <div className="text-base font-black text-white mt-0.5">
+              <div className="draft-subpanel p-3 text-center">
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Rushing Yards</div>
+                <div className="font-tech text-base font-bold text-[#14171A] mt-0.5">
                   {boxScore.rushingYards.home} vs {boxScore.rushingYards.away}
                 </div>
               </div>
-              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3 text-center">
-                <div className="text-slate-400">Sacks / Turnovers</div>
-                <div className="text-base font-black text-white mt-0.5">
-                  {boxScore.sacks.home} Sacks / {boxScore.turnovers.home} TO
+              <div className="draft-subpanel p-3 text-center">
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Sacks / Turnovers</div>
+                <div className="font-tech text-base font-bold text-[#14171A] mt-0.5">
+                  {boxScore.sacks.home} SCK / {boxScore.turnovers.home} TO
                 </div>
               </div>
             </div>
           </div>
 
-          {/* ADVANCE TO NEXT WEEK BUTTON */}
-          <div className="pt-4 flex justify-end">
+          <div className="pt-3 flex justify-end relative z-10">
             <button
+              type="button"
               onClick={onAdvanceWeek}
-              className="bg-blue-600 hover:bg-blue-500 text-white font-black text-sm px-6 py-3.5 rounded-xl transition-all shadow-lg flex items-center gap-2 hover:scale-[1.02]"
+              className="bg-[#14171A] hover:bg-[#1D4ED8] text-[#FAFBF9] font-display text-lg font-bold tracking-wider px-6 py-3 rounded-[2px] shadow-[3px_3px_0_rgba(29,78,216,0.35)] flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <span>Advance to Week {currentWeek + 1} & Simulate League</span>
+              <span>ADVANCE TO WEEK {currentWeek + 1} &amp; SIMULATE LEAGUE</span>
               <ArrowForward className="w-4 h-4" />
             </button>
           </div>
-
         </div>
       )}
 

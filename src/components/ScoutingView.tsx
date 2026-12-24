@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ScoutingReport } from '../types/gameplan';
 import { CoachProfile } from '../types/coach';
 import { Team } from '../types/team';
+import { TeamLogo, TeamWatermark } from './TeamLogo';
 import { 
   Tv, 
   Activity, 
@@ -50,42 +51,50 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
     <div className="space-y-6 pb-12">
       
       {/* Film Room Header */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600/5 rounded-full blur-3xl pointer-events-none" />
+      <div className="draft-panel reg-corners p-5 relative overflow-hidden">
+        <TeamWatermark
+          team={opponent}
+          opacity={0.095}
+          className="absolute -right-6 -top-8 w-72 h-72"
+        />
         
         <div className="flex flex-wrap items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-blue-400 mb-1">
-              <Tv className="w-4 h-4" />
-              <span>Advance Film Study Room</span>
-              <span>•</span>
-              <span>Week vs {opponent.name}</span>
+          <div className="flex items-center gap-4">
+            <TeamLogo team={opponent} size="xl" />
+            <div>
+              <div className="flex items-center gap-2 font-tech text-[10px] font-bold uppercase tracking-widest text-[#1D4ED8] mb-1">
+                <Tv className="w-3.5 h-3.5" />
+                <span>ADVANCE FILM STUDY ROOM</span>
+                <span>//</span>
+                <span>{userTeam.abbreviation} SCOUTING {opponent.abbreviation}</span>
+              </div>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#14171A] flex items-center gap-3 leading-none">
+                <span>SCOUTING DOSSIER: {opponent.name}</span>
+                <span className="font-tech text-xs font-bold px-2 py-0.5 rounded-[2px] bg-[#E7EBE4] border border-[#1C2127] text-[#14171A]">
+                  {opponent.record.wins}-{opponent.record.losses}
+                </span>
+              </h2>
+              <p className="text-xs text-[#4E565E] mt-1.5 max-w-2xl">
+                Opponent runs <span className="font-heading uppercase text-[#14171A] font-bold">{report.baseOffensivePhilosophy}</span> and aligns defensively in <span className="font-heading uppercase text-[#14171A] font-bold">{report.baseDefensiveFront}</span>.
+              </p>
             </div>
-            <h2 className="text-2xl font-black text-white flex items-center gap-3">
-              <span>Scouting Dossier: {opponent.name}</span>
-              <span className="text-sm font-bold px-2.5 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
-                {opponent.record.wins}-{opponent.record.losses}
-              </span>
-            </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-              Opponent runs <span className="text-slate-200 font-semibold">{report.baseOffensivePhilosophy}</span> and lines up defensively in <span className="text-slate-200 font-semibold">{report.baseDefensiveFront}</span>.
-            </p>
           </div>
 
           {/* Coach Film Acumen Level Indicator */}
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3 flex items-center gap-4">
+          <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] p-3 flex items-center gap-4">
             <div>
-              <div className="text-[10px] uppercase font-bold text-slate-400">Scouting Depth</div>
-              <div className="text-base font-black text-white flex items-center gap-1.5">
-                <span className="text-blue-400">Tier {unlockedTier}</span> of 5 Unlocked
+              <div className="font-tech text-[10px] uppercase font-bold text-[#4E565E]">Scouting Depth</div>
+              <div className="font-heading text-base font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+                <span className="text-[#1D4ED8]">Tier {unlockedTier}</span> of 5
               </div>
-              <div className="text-[10px] text-slate-400">Coach Rating: {coach.skillRating} OVR</div>
+              <div className="font-tech text-[10px] text-[#4E565E]">COACH RTG: {coach.skillRating}</div>
             </div>
 
             {unlockedTier < 5 && (
               <button
+                type="button"
                 onClick={onOpenSkillTree}
-                className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors shadow"
+                className="bg-[#14171A] hover:bg-[#1D4ED8] text-[#FAFBF9] font-heading text-xs font-bold uppercase px-3 py-2 rounded-[2px] flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <span>Unlock Next Tier</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -103,27 +112,27 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setActiveFilmTab(tab.id as any)}
-                className={`flex items-center justify-between p-2.5 rounded-xl border text-left transition-all ${
+                className={`flex items-center justify-between p-2.5 rounded-[2px] border text-left transition-all ${
                   isCurrent
-                    ? 'bg-blue-950/70 border-blue-500 text-white shadow-md'
+                    ? 'bg-[#1D4ED8]/8 border-blue-500 text-[#14171A] shadow-md'
                     : isUnlocked
-                    ? 'bg-slate-800/50 hover:bg-slate-800 border-slate-700/60 text-slate-300 hover:text-white'
-                    : 'bg-slate-900/60 border-slate-800/80 text-slate-500 hover:border-slate-700'
+                    ? 'bg-[#F2F4F0] hover:bg-[#F2F4F0] border-[#C8D0C5] text-[#14171A] hover:text-[#14171A]'
+                    : 'bg-[#FAFBF9] border-[#1C2127]/35 text-[#737D87] hover:border-[#C8D0C5]'
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <div className={`p-1.5 rounded-lg ${isCurrent ? 'bg-blue-600 text-white' : isUnlocked ? 'bg-slate-700 text-slate-300' : 'bg-slate-800 text-slate-600'}`}>
+                  <div className={`p-1.5 rounded-lg ${isCurrent ? 'bg-blue-600 text-[#FAFBF9]' : isUnlocked ? 'bg-[#E7EBE4] text-[#FAFBF9]' : 'bg-[#F2F4F0] text-slate-600'}`}>
                     {tab.icon}
                   </div>
                   <div>
                     <div className="text-xs font-bold leading-tight">{tab.label}</div>
-                    <div className="text-[10px] text-slate-400">
+                    <div className="text-[10px] text-[#4E565E]">
                       {isUnlocked ? 'Unlocked' : `Requires Tier ${tab.tierReq}`}
                     </div>
                   </div>
                 </div>
                 {isUnlocked ? (
-                  <Unlock className="w-3.5 h-3.5 text-blue-400" />
+                  <Unlock className="w-3.5 h-3.5 text-[#1D4ED8]" />
                 ) : (
                   <Lock className="w-3.5 h-3.5 text-slate-600" />
                 )}
@@ -140,13 +149,13 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             
             {/* Overall Split Card */}
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Overall Run / Pass Tendency</h3>
-              <div className="flex items-center justify-between font-black text-lg text-white mb-2">
-                <span className="text-amber-400">Run: {report.overallRunPassSplit.run}%</span>
-                <span className="text-blue-400">Pass: {report.overallRunPassSplit.pass}%</span>
+            <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 shadow">
+              <h3 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider mb-2">Overall Run / Pass Tendency</h3>
+              <div className="flex items-center justify-between font-black text-lg text-[#14171A] mb-2">
+                <span className="text-[#B45309]">Run: {report.overallRunPassSplit.run}%</span>
+                <span className="text-[#1D4ED8]">Pass: {report.overallRunPassSplit.pass}%</span>
               </div>
-              <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden flex">
+              <div className="w-full h-3 bg-[#F2F4F0] rounded-full overflow-hidden flex">
                 <div 
                   className="bg-amber-500 h-full transition-all" 
                   style={{ width: `${report.overallRunPassSplit.run}%` }} 
@@ -158,7 +167,7 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
                   title={`Pass: ${report.overallRunPassSplit.pass}%`}
                 />
               </div>
-              <p className="text-xs text-slate-400 mt-3">
+              <p className="text-xs text-[#4E565E] mt-3">
                 {report.overallRunPassSplit.pass >= 60 
                   ? 'High-volume passing offense. Heavily attacks intermediate boundary zones and seams.'
                   : 'Run-first offensive attack relying on outside zone stretch and gap power to set up play-action.'}
@@ -166,20 +175,20 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
             </div>
 
             {/* Top Formations Card */}
-            <div className="md:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-4 shadow">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Primary Offensive Formations</h3>
+            <div className="md:col-span-2 bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 shadow">
+              <h3 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider mb-3">Primary Offensive Formations</h3>
               <div className="space-y-3">
                 {report.topFormations.map((f, idx) => (
-                  <div key={idx} className="bg-slate-800/60 border border-slate-700/50 rounded-lg p-3">
+                  <div key={idx} className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-lg p-3">
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="font-bold text-sm text-white">{f.formation}</span>
-                      <span className="text-xs font-black text-blue-400 bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800">
+                      <span className="font-bold text-sm text-[#14171A]">{f.formation}</span>
+                      <span className="text-xs font-black text-[#1D4ED8] bg-[#1D4ED8]/8 px-2 py-0.5 rounded border border-[#1D4ED8]/50">
                         {f.usagePercent}% Usage
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-xs text-slate-400">
-                      <span>Tendency: <strong className="text-amber-300">Run {f.runPassSplit.run}%</strong> / <strong className="text-blue-300">Pass {f.runPassSplit.pass}%</strong></span>
-                      <span className={`font-semibold ${f.effectiveness === 'High' ? 'text-rose-400' : 'text-emerald-400'}`}>
+                    <div className="flex items-center justify-between text-xs text-[#4E565E]">
+                      <span>Tendency: <strong className="text-[#B45309]">Run {f.runPassSplit.run}%</strong> / <strong className="text-[#1D4ED8]">Pass {f.runPassSplit.pass}%</strong></span>
+                      <span className={`font-semibold ${f.effectiveness === 'High' ? 'text-[#C81E35]' : 'text-[#15803D]'}`}>
                         Effectiveness: {f.effectiveness}
                       </span>
                     </div>
@@ -190,16 +199,16 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
 
           </div>
 
-          <div className="bg-blue-950/30 border border-blue-900/50 rounded-xl p-4 flex items-center justify-between">
+          <div className="bg-[#1D4ED8]/8 border border-blue-900/50 rounded-[2px] p-4 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <CheckCircle2 className="w-5 h-5 text-blue-400 shrink-0" />
-              <div className="text-xs text-slate-300">
+              <CheckCircle2 className="w-5 h-5 text-[#1D4ED8] shrink-0" />
+              <div className="text-xs text-[#14171A]">
                 <strong>Scouting Note:</strong> Your coach's Tier 1 Telemetry gives a solid foundational baseline. Unlock Tier 2 in the Coach Tree to break down specific down-and-distance habits!
               </div>
             </div>
             <button
               onClick={() => onNavigateToGameplan()}
-              className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold px-4 py-2 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] text-xs font-bold px-4 py-2 rounded-lg flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
               <span>Build Gameplan</span>
               <ArrowRight className="w-4 h-4" />
@@ -219,30 +228,30 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
           />
         ) : (
           <div className="space-y-4">
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-4">Down & Distance Playcalling Tendencies</h3>
+            <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4">
+              <h3 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider mb-4">Down & Distance Playcalling Tendencies</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                 {report.situations.map((sit, idx) => (
-                  <div key={idx} className="bg-slate-800/70 border border-slate-700/60 rounded-xl p-3.5 space-y-2">
+                  <div key={idx} className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-white text-sm">{sit.situation}</span>
-                      <span className="text-[10px] uppercase font-bold text-slate-400">
+                      <span className="font-extrabold text-[#14171A] text-sm">{sit.situation}</span>
+                      <span className="text-[10px] uppercase font-bold text-[#4E565E]">
                         {sit.passPercent > sit.runPercent ? 'Pass Favored' : 'Run Favored'}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-amber-400 font-bold">Run {sit.runPercent}%</span>
-                      <span className="text-blue-400 font-bold">Pass {sit.passPercent}%</span>
+                      <span className="text-[#B45309] font-bold">Run {sit.runPercent}%</span>
+                      <span className="text-[#1D4ED8] font-bold">Pass {sit.passPercent}%</span>
                     </div>
 
-                    <div className="w-full h-2 bg-slate-700 rounded-full overflow-hidden flex">
+                    <div className="w-full h-2 bg-[#E7EBE4] rounded-full overflow-hidden flex">
                       <div className="bg-amber-500 h-full" style={{ width: `${sit.runPercent}%` }} />
                       <div className="bg-blue-500 h-full" style={{ width: `${sit.passPercent}%` }} />
                     </div>
 
-                    <div className="text-[11px] text-slate-300 pt-1 border-t border-slate-700/60">
-                      <span className="text-slate-400">Favored Concept:</span> <strong className="text-white">{sit.favoriteConcept}</strong>
+                    <div className="text-[11px] text-[#14171A] pt-1 border-t border-[#C8D0C5]">
+                      <span className="text-[#4E565E]">Favored Concept:</span> <strong className="text-[#14171A]">{sit.favoriteConcept}</strong>
                     </div>
                   </div>
                 ))}
@@ -250,14 +259,14 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
             </div>
 
             {/* Defensive Blitz Tendency Card */}
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Opponent Defensive Blitz Profile</h4>
-                <div className="text-sm font-semibold text-slate-200 mt-1">
-                  Standard Blitz Rate: <span className="text-amber-400 font-bold">{report.defensiveBlitzTendency.standardBlitzRate}%</span> | 3rd Down Blitz Rate: <span className="text-rose-400 font-bold">{report.defensiveBlitzTendency.thirdDownBlitzRate}%</span>
+                <h4 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">Opponent Defensive Blitz Profile</h4>
+                <div className="text-sm font-semibold text-[#14171A] mt-1">
+                  Standard Blitz Rate: <span className="text-[#B45309] font-bold">{report.defensiveBlitzTendency.standardBlitzRate}%</span> | 3rd Down Blitz Rate: <span className="text-[#C81E35] font-bold">{report.defensiveBlitzTendency.thirdDownBlitzRate}%</span>
                 </div>
-                <div className="text-xs text-slate-400 mt-0.5">
-                  Favored Pressure Package: <span className="text-white font-medium">{report.defensiveBlitzTendency.favoredBlitzType}</span>
+                <div className="text-xs text-[#4E565E] mt-0.5">
+                  Favored Pressure Package: <span className="text-[#14171A] font-medium">{report.defensiveBlitzTendency.favoredBlitzType}</span>
                 </div>
               </div>
               <button
@@ -283,30 +292,30 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
           />
         ) : (
           <div className="space-y-4">
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Opponent Target Funnel Breakdown</h3>
+            <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4">
+              <h3 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider mb-3">Opponent Target Funnel Breakdown</h3>
               <div className="space-y-3">
                 {report.targetDistribution.map((item) => (
-                  <div key={item.playerId} className="bg-slate-800/70 border border-slate-700/60 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-4">
+                  <div key={item.playerId} className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-3.5 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-blue-900/60 border border-blue-700/60 flex items-center justify-center font-black text-blue-300 text-xs">
+                      <div className="w-10 h-10 rounded-lg bg-blue-900/60 border border-blue-700/60 flex items-center justify-center font-black text-[#1D4ED8] text-xs">
                         {item.position}
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-extrabold text-white text-sm">{item.playerName}</span>
-                          <span className="text-xs font-bold px-1.5 py-0.2 rounded bg-slate-700 text-slate-200">{item.overall} OVR</span>
+                          <span className="font-extrabold text-[#14171A] text-sm">{item.playerName}</span>
+                          <span className="text-xs font-bold px-1.5 py-0.2 rounded bg-[#E7EBE4] text-[#14171A]">{item.overall} OVR</span>
                           <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                            item.explosivePlayThreat === 'Extreme' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' :
-                            item.explosivePlayThreat === 'High' ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' :
-                            'bg-slate-700 text-slate-300'
+                            item.explosivePlayThreat === 'Extreme' ? 'bg-rose-500/20 text-[#C81E35] border border-rose-500/40' :
+                            item.explosivePlayThreat === 'High' ? 'bg-amber-500/20 text-[#B45309] border border-amber-500/40' :
+                            'bg-[#E7EBE4] text-[#14171A]'
                           }`}>
                             {item.explosivePlayThreat} Threat
                           </span>
                         </div>
-                        <div className="text-xs text-slate-400 mt-1">
+                        <div className="text-xs text-[#4E565E] mt-1">
                           Favored Routes: {item.favoredRoutes.map((r, i) => (
-                            <span key={i} className="inline-block bg-slate-900 px-2 py-0.5 rounded text-[11px] text-slate-300 mr-1 border border-slate-700/50">
+                            <span key={i} className="inline-block bg-[#FAFBF9] px-2 py-0.5 rounded text-[11px] text-[#14171A] mr-1 border border-[#C8D0C5]">
                               {r}
                             </span>
                           ))}
@@ -316,17 +325,17 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
 
                     <div className="flex items-center gap-6">
                       <div className="text-right">
-                        <div className="text-xs text-slate-400 font-medium">Target Share</div>
-                        <div className="text-lg font-black text-blue-400">{item.targetSharePercent}%</div>
+                        <div className="text-xs text-[#4E565E] font-medium">Target Share</div>
+                        <div className="text-lg font-black text-[#1D4ED8]">{item.targetSharePercent}%</div>
                       </div>
                       <div className="text-right">
-                        <div className="text-xs text-slate-400 font-medium">Red Zone Rank</div>
-                        <div className="text-base font-bold text-white">#{item.redzoneTargetRank} Target</div>
+                        <div className="text-xs text-[#4E565E] font-medium">Red Zone Rank</div>
+                        <div className="text-base font-bold text-[#14171A]">#{item.redzoneTargetRank} Target</div>
                       </div>
                       {item.targetSharePercent >= 28 && (
                         <button
                           onClick={() => onNavigateToGameplan('inst_bracket_wr1')}
-                          className="bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 shadow"
+                          className="bg-rose-600 hover:bg-rose-500 text-[#FAFBF9] text-xs font-bold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 shadow"
                         >
                           <Crosshair className="w-3.5 h-3.5" />
                           <span>Bracket WR1</span>
@@ -352,31 +361,31 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
           />
         ) : (
           <div className="space-y-4">
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Opponent Signature High-Leverage Plays</h3>
+            <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4">
+              <h3 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider mb-3">Opponent Signature High-Leverage Plays</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {report.favoredPlays.map((play, idx) => (
-                  <div key={idx} className="bg-slate-800/80 border border-slate-700/70 rounded-xl p-4 space-y-3">
+                  <div key={idx} className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-black px-2 py-0.5 rounded bg-blue-500/20 text-blue-400 border border-blue-500/40">
+                      <span className="text-xs font-black px-2 py-0.5 rounded bg-blue-500/20 text-[#1D4ED8] border border-blue-500/40">
                         {play.situation}
                       </span>
-                      <span className="text-xs font-bold text-slate-300">
+                      <span className="text-xs font-bold text-[#14171A]">
                         {play.frequency}% of snaps
                       </span>
                     </div>
 
                     <div>
-                      <div className="text-base font-black text-white">{play.playName}</div>
-                      <div className="text-xs text-slate-400">{play.formation} • Primary Read: <strong className="text-slate-200">{play.primaryRead}</strong></div>
+                      <div className="text-base font-black text-[#14171A]">{play.playName}</div>
+                      <div className="text-xs text-[#4E565E]">{play.formation} • Primary Read: <strong className="text-[#14171A]">{play.primaryRead}</strong></div>
                     </div>
 
-                    <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5 text-xs">
-                      <div className="text-emerald-400 font-bold mb-0.5 flex items-center gap-1">
+                    <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-lg p-2.5 text-xs">
+                      <div className="text-[#15803D] font-bold mb-0.5 flex items-center gap-1">
                         <ShieldCheck className="w-3.5 h-3.5" />
                         Recommended Counter Strategy:
                       </div>
-                      <div className="text-slate-300">{play.counterStrategy}</div>
+                      <div className="text-[#14171A]">{play.counterStrategy}</div>
                     </div>
                   </div>
                 ))}
@@ -397,34 +406,34 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
           />
         ) : (
           <div className="space-y-4">
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
+            <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4">
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Identified Opponent Vulnerabilities</h3>
-                  <p className="text-xs text-slate-300 mt-0.5">Exploit these weaknesses in your weekly gameplan to trigger explosive chunk plays and turnovers.</p>
+                  <h3 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">Identified Opponent Vulnerabilities</h3>
+                  <p className="text-xs text-[#14171A] mt-0.5">Exploit these weaknesses in your weekly gameplan to trigger explosive chunk plays and turnovers.</p>
                 </div>
               </div>
 
               <div className="space-y-3">
                 {report.weaknesses.map((w) => (
-                  <div key={w.id} className="bg-slate-800/80 border border-rose-900/40 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+                  <div key={w.id} className="bg-[#F2F4F0] border border-rose-900/40 rounded-[2px] p-4 flex flex-wrap items-center justify-between gap-4">
                     <div className="max-w-xl">
                       <div className="flex items-center gap-2 mb-1">
-                        <span className="text-xs font-black px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40">
+                        <span className="text-xs font-black px-2 py-0.5 rounded bg-rose-500/20 text-[#C81E35] border border-rose-500/40">
                           {w.severity} Flaw
                         </span>
-                        <span className="text-xs text-slate-400 font-semibold">{w.area}</span>
+                        <span className="text-xs text-[#4E565E] font-semibold">{w.area}</span>
                       </div>
-                      <div className="text-base font-extrabold text-white">{w.title}</div>
-                      <div className="text-xs text-slate-300 mt-1 leading-relaxed">{w.description}</div>
-                      <div className="text-xs text-emerald-400 font-semibold mt-2">
+                      <div className="text-base font-extrabold text-[#14171A]">{w.title}</div>
+                      <div className="text-xs text-[#14171A] mt-1 leading-relaxed">{w.description}</div>
+                      <div className="text-xs text-[#15803D] font-semibold mt-2">
                         💡 {w.recommendedCounter}
                       </div>
                     </div>
 
                     <button
                       onClick={() => onNavigateToGameplan(w.suggestedInstallPlayId)}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold px-4 py-2.5 rounded-xl transition-all shadow flex items-center gap-2 hover:scale-[1.02]"
+                      className="bg-emerald-600 hover:bg-emerald-500 text-[#FAFBF9] text-xs font-extrabold px-4 py-2.5 rounded-[2px] transition-all shadow flex items-center gap-2 hover:scale-[1.02]"
                     >
                       <span>Install Counter Play</span>
                       <ArrowRight className="w-4 h-4" />
@@ -435,18 +444,18 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
             </div>
 
             {/* Matchup Advantages */}
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
-              <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Key Personnel Matchup Advantages</h3>
+            <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4">
+              <h3 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider mb-3">Key Personnel Matchup Advantages</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {report.matchupAdvantages.map((m, idx) => (
-                  <div key={idx} className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3 flex items-center justify-between">
+                  <div key={idx} className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-3 flex items-center justify-between">
                     <div>
-                      <div className="text-xs font-black text-blue-400 uppercase">{m.advantage}</div>
-                      <div className="text-sm font-bold text-white mt-0.5">
-                        {m.ourPlayer} <span className="text-slate-400 font-normal">vs</span> {m.theirPlayer}
+                      <div className="text-xs font-black text-[#1D4ED8] uppercase">{m.advantage}</div>
+                      <div className="text-sm font-bold text-[#14171A] mt-0.5">
+                        {m.ourPlayer} <span className="text-[#4E565E] font-normal">vs</span> {m.theirPlayer}
                       </div>
                     </div>
-                    <span className="text-lg font-black text-emerald-400 bg-emerald-950/60 px-2.5 py-1 rounded-lg border border-emerald-800">
+                    <span className="text-lg font-black text-[#15803D] bg-[#15803D]/8 px-2.5 py-1 rounded-lg border border-[#15803D]/50">
                       {m.grade}
                     </span>
                   </div>
@@ -469,17 +478,17 @@ interface LockedTierCardProps {
 }
 
 const LockedTierCard: React.FC<LockedTierCardProps> = ({ tier, title, desc, onOpenSkillTree }) => (
-  <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-8 text-center space-y-4 max-w-xl mx-auto shadow-2xl relative overflow-hidden">
-    <div className="w-14 h-14 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center mx-auto text-slate-400 shadow-inner">
-      <Lock className="w-7 h-7 text-amber-400" />
+  <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-8 text-center space-y-4 max-w-xl mx-auto shadow-[3px_3px_0_rgba(20,23,26,0.07)] relative overflow-hidden">
+    <div className="w-14 h-14 rounded-[2px] bg-[#F2F4F0] border border-[#C8D0C5] flex items-center justify-center mx-auto text-[#4E565E] shadow-inner">
+      <Lock className="w-7 h-7 text-[#B45309]" />
     </div>
 
     <div>
-      <span className="text-xs font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/40">
+      <span className="text-xs font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-[#B45309] border border-amber-500/40">
         Requires Scouting Tier {tier}
       </span>
-      <h3 className="text-xl font-black text-white mt-2">{title}</h3>
-      <p className="text-xs text-slate-400 mt-2 max-w-md mx-auto leading-relaxed">
+      <h3 className="text-xl font-black text-[#14171A] mt-2">{title}</h3>
+      <p className="text-xs text-[#4E565E] mt-2 max-w-md mx-auto leading-relaxed">
         {desc}
       </p>
     </div>
@@ -487,7 +496,7 @@ const LockedTierCard: React.FC<LockedTierCardProps> = ({ tier, title, desc, onOp
     <div className="pt-2">
       <button
         onClick={onOpenSkillTree}
-        className="bg-blue-600 hover:bg-blue-500 text-white font-black text-xs px-5 py-2.5 rounded-xl transition-all shadow-lg flex items-center gap-2 mx-auto"
+        className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] font-black text-xs px-5 py-2.5 rounded-[2px] transition-all shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex items-center gap-2 mx-auto"
       >
         <span>Unlock in Coach Skill Tree</span>
         <ArrowRight className="w-4 h-4" />

@@ -7,7 +7,7 @@ import { INSTALL_CATALOG } from '../data/playbookData';
 import {
   MADDEN_OFFENSIVE_PLAYBOOKS,
   MADDEN_DEFENSIVE_PLAYBOOKS,
-  DEFAULT_SUB_STRATEGY_RULES
+  DEFAULT_SUB_STRATEGY_RULES,
 } from '../data/maddenPlaybooks';
 import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
 import {
@@ -18,6 +18,8 @@ import {
   previewGameplanMatchups,
 } from '../engine/matchupEngine';
 import { evaluateSchemeCoherence } from '../engine/schemeMatrix';
+import { TeamLogo, TeamWatermark } from './TeamLogo';
+import { PlayDiagramSvg } from './PlayDiagramSvg';
 import {
   Sliders,
   Plus,
@@ -182,14 +184,15 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
   const difficulty = coach.difficulty || 'Medium';
   const isEasy = difficulty === 'Easy';
 
-  const selectedOffFocus = gameplan.weeklyOffensiveFocus && currentOffPb.signaturePlays.includes(gameplan.weeklyOffensiveFocus)
-    ? gameplan.weeklyOffensiveFocus
-    : currentOffPb.signaturePlays[0];
-  const selectedDefFocus = gameplan.weeklyDefensiveFocus && currentDefPb.signaturePlays.includes(gameplan.weeklyDefensiveFocus)
-    ? gameplan.weeklyDefensiveFocus
-    : currentDefPb.signaturePlays[0];
+  const selectedOffFocus =
+    gameplan.weeklyOffensiveFocus && currentOffPb.signaturePlays.includes(gameplan.weeklyOffensiveFocus)
+      ? gameplan.weeklyOffensiveFocus
+      : currentOffPb.signaturePlays[0];
+  const selectedDefFocus =
+    gameplan.weeklyDefensiveFocus && currentDefPb.signaturePlays.includes(gameplan.weeklyDefensiveFocus)
+      ? gameplan.weeklyDefensiveFocus
+      : currentDefPb.signaturePlays[0];
 
-  // Live Matchup Advantage Preview, Scheme Diagnostics, and Opponent Threats
   const liveMatchups = useMemo(
     () => previewGameplanMatchups(userTeam, opponentTeam, gameplan, difficulty),
     [userTeam, opponentTeam, gameplan, difficulty]
@@ -208,53 +211,78 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
 
   const aiModeBadgeLabel =
     difficulty === 'Easy'
-      ? 'Easy AI • Basic Static Plan'
+      ? 'EASY AI // BASIC STATIC PLAN'
       : difficulty === 'Hard'
-        ? 'Hard AI • Roster + Weakness Hunter'
-        : 'Medium AI • Roster-Optimized Plan';
+        ? 'HARD AI // ROSTER + WEAKNESS HUNTER'
+        : 'MEDIUM AI // ROSTER-OPTIMIZED PLAN';
+
+  const selectClass =
+    'w-full bg-[#FAFBF9] border-[1.5px] border-[#1C2127] rounded-[2px] px-2.5 py-2 font-tech text-xs text-[#14171A] font-semibold focus:outline-none focus:border-[#1D4ED8]';
 
   return (
     <div className="space-y-6 pb-12">
 
-      {/* Header & Readiness Bar */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400 mb-1">
-            <Sliders className="w-4 h-4" />
-            <span>Weekly Tactical Command Center</span>
-            <span>•</span>
-            <span>Opponent: {opponentTeam.name}</span>
+      {/* HERO TACTICAL COMMAND HEADER */}
+      <div className="draft-panel reg-corners relative overflow-hidden">
+        <TeamWatermark
+          team={userTeam}
+          opacity={0.10}
+          className="absolute -right-6 -top-8 w-72 h-72"
+        />
+
+        <div className="draft-band px-5 py-2 flex flex-wrap items-center justify-between gap-2 relative z-10">
+          <div className="font-tech text-[10px] font-bold uppercase tracking-widest text-[#14171A] flex items-center gap-2">
+            <span>INSTALL SHEET // WK {String(gameplan.week).padStart(2, '0')}</span>
+            <span className="text-[#737D87]">|</span>
+            <span className="text-[#1D4ED8]">{gameplan.personnelPackage.split(' ')[0]} PERS</span>
+            <span className="text-[#737D87]">|</span>
+            <span>{gameplan.offensiveStyle.toUpperCase()}</span>
           </div>
-          <h2 className="text-2xl font-black text-white">
-            Custom Gameplan & Matchup Lab
-          </h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            Build a coherent scheme that tilts attribute and size matchups in your favor—and neutralize the opponent’s biggest advantages before kickoff.
-          </p>
+          <span className="font-tech text-[10px] font-bold text-[#4E565E] uppercase">
+            {aiModeBadgeLabel}
+          </span>
         </div>
 
-        <div className="flex items-center gap-3">
-          {isEasy && conflictCount > 0 && (
-            <div className="bg-rose-950/60 border border-rose-500/60 rounded-xl px-3.5 py-2 text-center">
-              <div className="text-[10px] uppercase font-bold text-rose-300">Scheme Conflicts</div>
-              <div className="text-xl font-black text-rose-400">{conflictCount}</div>
+        <div className="p-5 flex flex-wrap items-center justify-between gap-5 relative z-10">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-3 flex-wrap">
+              <TeamLogo team={userTeam} size="lg" />
+              <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#14171A] leading-none">
+                {userTeam.abbreviation} GAMEPLAN <span className="text-[#C81E35]">//</span> VS {opponentTeam.name}
+              </h2>
+              <TeamLogo team={opponentTeam} size="md" />
             </div>
-          )}
-
-          <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl px-4 py-2 text-center">
-            <div className="text-[10px] uppercase font-bold text-slate-400">Favorable Matchups</div>
-            <div className={`text-xl font-black ${favorableCount >= 4 ? 'text-emerald-400' : favorableCount >= 2 ? 'text-amber-400' : 'text-rose-400'}`}>
-              {favorableCount} / {liveMatchups.length}
-            </div>
+            <p className="font-tech text-xs text-[#4E565E] max-w-2xl">
+              Tilt granular attribute & biometric matchups in your favor, drill base playbook concepts, and neutralize {opponentTeam.abbreviation}&apos;s top threats before kickoff.
+            </p>
           </div>
 
-          <button
-            onClick={onProceedToGameDay}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm px-5 py-3 rounded-xl transition-all shadow-lg flex items-center gap-2 hover:scale-[1.02] cursor-pointer"
-          >
-            <Play className="w-4 h-4 fill-white" />
-            <span>Simulate / Play Week</span>
-          </button>
+          <div className="flex items-center gap-3 flex-wrap">
+            {isEasy && conflictCount > 0 && (
+              <div className="bg-[#C81E35]/10 border-[1.5px] border-[#C81E35] rounded-[2px] px-3 py-1.5 text-center">
+                <div className="font-tech text-[9px] uppercase font-bold text-[#C81E35]">Scheme Conflicts</div>
+                <div className="font-display text-2xl font-bold text-[#C81E35] leading-none mt-0.5">{conflictCount}</div>
+              </div>
+            )}
+
+            <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] px-3.5 py-1.5 text-center">
+              <div className="font-tech text-[9px] uppercase font-bold text-[#4E565E]">Favorable Edges</div>
+              <div className={`font-display text-2xl font-bold leading-none mt-0.5 ${
+                favorableCount >= 4 ? 'text-[#15803D]' : favorableCount >= 2 ? 'text-[#B45309]' : 'text-[#C81E35]'
+              }`}>
+                {favorableCount} / {liveMatchups.length}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onProceedToGameDay}
+              className="bg-[#14171A] hover:bg-[#C81E35] text-[#FAFBF9] font-display text-base font-bold tracking-wider px-5 py-3 rounded-[2px] transition-colors shadow-[3px_3px_0_rgba(200,30,53,0.45)] flex items-center gap-2 cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>SIMULATE / PLAY WEEK</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -264,165 +292,173 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
           {schemeCoherence.diagnostics.map(diag => (
             <div
               key={diag.id}
-              className={`p-3.5 rounded-xl border text-xs flex items-start gap-3 shadow ${
+              className={`p-3.5 rounded-[2px] border-[1.5px] text-xs flex items-start gap-3 ${
                 diag.severity === 'conflict'
-                  ? 'bg-rose-950/50 border-rose-500/70 text-rose-100'
+                  ? 'bg-[#C81E35]/8 border-[#C81E35] text-[#14171A]'
                   : diag.severity === 'warning'
-                    ? 'bg-amber-950/40 border-amber-500/60 text-amber-100'
-                    : 'bg-emerald-950/40 border-emerald-500/60 text-emerald-100'
+                    ? 'bg-[#B45309]/8 border-[#B45309] text-[#14171A]'
+                    : 'bg-[#15803D]/8 border-[#15803D] text-[#14171A]'
               }`}
             >
               {diag.severity === 'synergy' ? (
-                <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+                <Sparkles className="w-4 h-4 shrink-0 mt-0.5 text-[#15803D]" />
               ) : (
-                <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${diag.severity === 'conflict' ? 'text-rose-400' : 'text-amber-400'}`} />
+                <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${diag.severity === 'conflict' ? 'text-[#C81E35]' : 'text-[#B45309]'}`} />
               )}
               <div className="flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-black">{diag.title}</span>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-black/30">
+                  <span className="font-heading font-bold uppercase text-[#14171A]">{diag.title}</span>
+                  <span className="font-tech text-[10px] font-bold px-2 py-0.5 bg-[#FAFBF9] border border-[#1C2127]/30 rounded-[2px]">
                     {diag.impactSummary}
                   </span>
                 </div>
-                <p className="text-[11px] opacity-90 mt-0.5 leading-relaxed">{diag.detail}</p>
+                <p className="text-xs text-[#4E565E] mt-0.5 leading-relaxed">{diag.detail}</p>
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* OPPONENT MATCHUP ADVANTAGES & HOW TO MINIMIZE THEM */}
-      <div className="bg-slate-900 border border-rose-900/50 rounded-2xl p-5 shadow-lg space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-rose-400" />
-              <span>Opponent Matchup Advantages & How to Minimize Them</span>
+      {/* OPPONENT MATCHUP ADVANTAGES & THREAT MITIGATION */}
+      <div className="draft-panel overflow-hidden">
+        <div className="draft-band px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-[#C81E35]" />
+            <h3 className="font-heading text-sm font-bold uppercase text-[#14171A]">
+              Threat Mitigation // Opponent Matchup Advantages ({opponentTeam.abbreviation})
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Where {opponentTeam.name} holds an edge over {userTeam.name}—and how to adjust your scheme to limit the damage.
-            </p>
           </div>
-          <span className="text-[11px] font-bold text-rose-300 bg-rose-950/60 border border-rose-800/60 px-3 py-1 rounded-lg">
+          <span className="font-tech text-[10px] font-bold text-[#C81E35] bg-[#C81E35]/10 border border-[#C81E35] px-2.5 py-0.5 rounded-[2px] uppercase">
             {opponentThreats.filter(t => !t.isMitigated).length} Active Threat(s)
           </span>
         </div>
 
-        {opponentThreats.length === 0 ? (
-          <div className="bg-emerald-950/30 border border-emerald-800/50 rounded-xl p-4 text-xs text-emerald-300 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>No major opponent matchup advantages detected under your current gameplan!</span>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {opponentThreats.map(threat => (
-              <div
-                key={threat.id}
-                className={`rounded-xl p-4 border space-y-2.5 transition-all ${
-                  threat.isMitigated
-                    ? 'bg-emerald-950/20 border-emerald-700/50'
-                    : threat.severity === 'Critical'
-                      ? 'bg-rose-950/30 border-rose-500/60'
-                      : 'bg-amber-950/20 border-amber-700/50'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{threat.side}</span>
-                    <h4 className="text-sm font-black text-white">{threat.title}</h4>
-                  </div>
-                  <div className="text-right shrink-0">
-                    {threat.isMitigated ? (
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                        MITIGATED ({threat.currentThreatEdge.toFixed(1)} vs {threat.rawThreatEdge.toFixed(1)} raw)
+        <div className="p-5">
+          {opponentThreats.length === 0 ? (
+            <div className="bg-[#15803D]/8 border border-[#15803D] rounded-[2px] p-4 font-tech text-xs text-[#15803D] flex items-center gap-2 font-semibold">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>NO MAJOR OPPONENT MATCHUP ADVANTAGES DETECTED UNDER CURRENT GAMEPLAN.</span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {opponentThreats.map(threat => (
+                <div
+                  key={threat.id}
+                  className={`rounded-[2px] p-4 border-[1.5px] space-y-2.5 transition-all ${
+                    threat.isMitigated
+                      ? 'bg-[#15803D]/6 border-[#15803D]'
+                      : threat.severity === 'Critical'
+                        ? 'bg-[#FAFBF9] border-[#C81E35]'
+                        : 'bg-[#FAFBF9] border-[#B45309]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="font-tech text-[10px] font-bold uppercase tracking-wider text-[#4E565E]">
+                        {threat.side}
                       </span>
+                      <h4 className="font-heading text-sm font-bold uppercase text-[#14171A]">{threat.title}</h4>
+                    </div>
+                    <div className="text-right shrink-0">
+                      {threat.isMitigated ? (
+                        <span className="font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] bg-[#15803D] text-[#FAFBF9]">
+                          MITIGATED ({threat.currentThreatEdge.toFixed(1)} vs {threat.rawThreatEdge.toFixed(1)})
+                        </span>
+                      ) : (
+                        <span className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] border ${
+                          threat.severity === 'Critical'
+                            ? 'bg-[#C81E35]/10 text-[#C81E35] border-[#C81E35]'
+                            : 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]'
+                        }`}>
+                          OPP EDGE +{threat.currentThreatEdge.toFixed(1)} ({threat.severity.toUpperCase()})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="font-tech text-[11px] bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-2.5 space-y-1">
+                    <div className="text-[#C81E35] font-semibold">
+                      <span className="text-[#4E565E] mr-1.5">THEIR EDGE:</span>{threat.oppWeaponLabel}
+                    </div>
+                    <div className="text-[#14171A]">
+                      <span className="text-[#4E565E] mr-1.5">OUR SPOT:</span>{threat.ourVulnerabilityLabel}
+                    </div>
+                  </div>
+
+                  <div className="text-xs text-[#14171A] leading-relaxed">
+                    <strong className="font-heading uppercase text-[#1D4ED8] mr-1">Protocol:</strong>
+                    {threat.mitigationAdvice}
+                  </div>
+
+                  {!threat.isMitigated && (
+                    isEasy ? (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() => applyThreatMitigation(threat)}
+                          className="font-heading text-xs font-bold uppercase tracking-wider bg-[#1D4ED8] hover:bg-[#14171A] text-[#FAFBF9] px-3.5 py-1.5 rounded-[2px] transition-colors cursor-pointer flex items-center gap-1.5"
+                        >
+                          <Shield className="w-3.5 h-3.5" />
+                          <span>Apply Counter: {threat.applyLabel}</span>
+                        </button>
+                      </div>
                     ) : (
-                      <span className={`text-[10px] font-black px-2 py-0.5 rounded border ${
-                        threat.severity === 'Critical'
-                          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                          : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                      }`}>
-                        OPP EDGE +{threat.currentThreatEdge.toFixed(1)} ({threat.severity})
-                      </span>
-                    )}
-                  </div>
+                      <div className="font-tech text-[11px] text-[#4E565E] italic pt-0.5">
+                        Adjust your scheme, alignment, or coverage below to counter this threat manually.
+                      </div>
+                    )
+                  )}
                 </div>
-
-                <div className="text-[11px] bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
-                  <div className="text-rose-300"><strong className="text-slate-500 mr-1">THEIR EDGE:</strong>{threat.oppWeaponLabel}</div>
-                  <div className="text-slate-300"><strong className="text-slate-500 mr-1">OUR SPOT:</strong>{threat.ourVulnerabilityLabel}</div>
-                </div>
-
-                <div className="text-xs text-slate-300 leading-relaxed">
-                  <strong className="text-amber-300">How to Minimize:</strong> {threat.mitigationAdvice}
-                </div>
-
-                {!threat.isMitigated && (
-                  isEasy ? (
-                    <div className="pt-1">
-                      <button
-                        onClick={() => applyThreatMitigation(threat)}
-                        className="text-xs font-black bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-lg transition-all shadow cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Shield className="w-3.5 h-3.5" />
-                        <span>Apply Counter: {threat.applyLabel}</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-slate-500 italic pt-0.5">
-                      Adjust your scheme, alignment, or coverage below to counter this threat manually.
-                    </div>
-                  )
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* LIVE MATCHUP ADVANTAGE PREVIEW */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-              <Scale className="w-4 h-4 text-emerald-400" />
-              <span>Live Projected Matchup Board ({userTeam.abbreviation} vs. {opponentTeam.abbreviation})</span>
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Reflects both teams' actual ratings, size physics, personnel eligibility, and coverage-vs-offense counters.
-            </p>
-          </div>
-          <span className="text-[11px] font-bold text-slate-300 bg-slate-800 border border-slate-700 px-3 py-1 rounded-lg">
+      {/* LIVE PROJECTED MATCHUP BOARD */}
+      <div className="draft-panel relative overflow-hidden">
+        <TeamWatermark
+          team={userTeam}
+          opacity={0.085}
+          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80"
+        />
+
+        <div className="draft-band px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 relative z-10">
+          <h3 className="font-heading text-sm font-bold uppercase text-[#14171A] flex items-center gap-2">
+            <Scale className="w-4 h-4 text-[#1D4ED8]" />
+            <span>Live Matchup Board ({userTeam.abbreviation} vs. {opponentTeam.abbreviation})</span>
+          </h3>
+          <span className="font-tech text-[10px] font-bold text-[#14171A] bg-[#FAFBF9] border border-[#1C2127] px-2.5 py-0.5 rounded-[2px]">
             {aiModeBadgeLabel}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 relative z-10">
           {liveMatchups.map(m => {
             const badgeColor =
-              m.edge >= 6.5 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' :
-              m.edge >= 2.0 ? 'bg-teal-500/20 text-teal-300 border-teal-500/40' :
-              m.edge > -2.0 ? 'bg-slate-700/70 text-slate-300 border-slate-600' :
-              m.edge > -6.5 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' :
-              'bg-rose-500/20 text-rose-300 border-rose-500/40';
+              m.edge >= 6.5 ? 'bg-[#15803D] text-[#FAFBF9] border-[#15803D]' :
+              m.edge >= 2.0 ? 'bg-[#15803D]/12 text-[#15803D] border-[#15803D]' :
+              m.edge > -2.0 ? 'bg-[#E7EBE4] text-[#14171A] border-[#1C2127]/40' :
+              m.edge > -6.5 ? 'bg-[#B45309]/12 text-[#B45309] border-[#B45309]' :
+              'bg-[#C81E35] text-[#FAFBF9] border-[#C81E35]';
 
             return (
-              <div key={m.id} className="bg-slate-800/60 border border-slate-700/70 rounded-xl p-3.5 space-y-2">
+              <div key={m.id} className="bg-[#FAFBF9]/95 border border-[#1C2127] rounded-[2px] p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-white">{m.title}</span>
-                  <span className={`text-[10px] font-black px-2 py-0.5 rounded border whitespace-nowrap ${badgeColor}`}>
-                    {m.edge >= 0 ? '+' : ''}{m.edge.toFixed(1)} • {m.verdict}
+                  <span className="font-heading text-xs font-bold uppercase text-[#14171A]">{m.title}</span>
+                  <span className={`font-tech text-[10px] font-bold px-1.5 py-0.5 rounded-[2px] border whitespace-nowrap ${badgeColor}`}>
+                    {m.edge >= 0 ? '+' : ''}{m.edge.toFixed(1)} • {m.verdict.toUpperCase()}
                   </span>
                 </div>
-                <div className="text-[11px] space-y-1 bg-slate-900/70 p-2 rounded-lg border border-slate-800">
-                  <div className="text-emerald-300 truncate">
-                    <span className="text-slate-500 font-bold mr-1">US:</span>{m.offLabel}
+                <div className="font-tech text-[11px] space-y-1 bg-[#F2F4F0] p-2 rounded-[2px] border border-[#C8D0C5]">
+                  <div className="text-[#15803D] font-semibold truncate">
+                    <span className="text-[#4E565E] mr-1">{userTeam.abbreviation}:</span>{m.offLabel}
                   </div>
-                  <div className="text-rose-300 truncate">
-                    <span className="text-slate-500 font-bold mr-1">OPP:</span>{m.defLabel}
+                  <div className="text-[#C81E35] font-semibold truncate">
+                    <span className="text-[#4E565E] mr-1">{opponentTeam.abbreviation}:</span>{m.defLabel}
                   </div>
                 </div>
-                <div className="text-[10px] text-slate-400">{m.detail}</div>
+                <div className="font-tech text-[10px] text-[#4E565E]">{m.detail}</div>
               </div>
             );
           })}
@@ -430,118 +466,134 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
       </div>
 
       {/* SECTION 1: SEASON-LOCKED BASE PLAYBOOKS & WEEKLY PLAYBOOK FOCUS */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="draft-panel overflow-hidden">
+        <div className="draft-band px-5 py-3 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-blue-400" />
-              <span>Season Base Playbooks & Weekly Playbook Focus</span>
+            <h3 className="font-heading text-sm font-bold uppercase text-[#14171A] flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-[#1D4ED8]" />
+              <span>01 // Season Base Playbooks &amp; Weekly Playbook Focus</span>
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Your base playbooks are locked for the season (install a new base system during the Off-Season Hub). Each week, drill one existing play on each side of the ball to sharpen its execution, and layer new wrinkles in Weekly Specialty Installs below.
+            <p className="text-xs text-[#4E565E] mt-0.5">
+              Base playbooks are locked for the season (change systems during the Off-Season Hub). Drill one signature play per side each week to sharpen execution.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-300 bg-amber-950/50 border border-amber-600/50 px-2.5 py-1 rounded-lg shrink-0">
+          <span className="rubber-stamp text-[11px] shrink-0">
             <Lock className="w-3 h-3" />
             <span>Locked For Season • Change In Off-Season</span>
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Locked Offensive Base Playbook + Weekly Focus */}
-          <div className="bg-slate-800/70 border border-slate-700/70 rounded-xl p-4 space-y-3">
+        <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+          {/* Locked Offensive Base Playbook + Weekly Focus + Play Diagram */}
+          <div className="draft-subpanel p-4 space-y-3 border-[#1C2127]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-amber-400" />
+              <span className="font-tech text-[10px] font-bold text-[#4E565E] uppercase tracking-wider flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-[#C81E35]" />
                 <span>Base Offensive Playbook</span>
               </span>
-              <span className="text-xs font-black text-blue-400 bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800">
+              <span className="font-tech text-[10px] font-bold text-[#1D4ED8] bg-[#1D4ED8]/10 px-2 py-0.5 rounded-[2px] border border-[#1D4ED8]/40 uppercase">
                 {currentOffPb.coordinatorTree}
               </span>
             </div>
 
-            <div className="bg-slate-900/90 border border-slate-700/80 rounded-xl px-3.5 py-2.5">
+            <div className="bg-[#FAFBF9] border border-[#C8D0C5] rounded-[2px] p-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-black text-white">{currentOffPb.playbookName}</span>
-                <span className="text-[10px] font-bold text-slate-400">{currentOffPb.primaryPersonnel}</span>
+                <span className="font-heading text-base font-bold uppercase text-[#14171A]">{currentOffPb.playbookName}</span>
+                <span className="font-tech text-[10px] font-bold text-[#4E565E]">{currentOffPb.primaryPersonnel}</span>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed mt-1.5">
+              <p className="text-xs text-[#4E565E] leading-relaxed mt-1">
                 {currentOffPb.description}
               </p>
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {currentOffPb.keyFormations.map(f => (
-                  <span key={f} className="text-[10px] font-semibold text-slate-300 bg-slate-800 border border-slate-700 px-2 py-0.5 rounded">
+                  <span key={f} className="font-tech text-[10px] font-semibold text-[#14171A] bg-[#E7EBE4] border border-[#C8D0C5] px-2 py-0.5 rounded-[2px]">
                     {f}
                   </span>
                 ))}
               </div>
             </div>
 
-            <div className="bg-blue-950/30 border border-blue-500/40 rounded-xl p-3 space-y-1.5">
-              <label className="text-xs font-extrabold text-blue-300 flex items-center gap-1.5">
-                <Crosshair className="w-3.5 h-3.5 text-blue-400" />
+            {/* Dynamic Cobalt/Crimson X's & O's Diagram */}
+            <PlayDiagramSvg
+              playName={selectedOffFocus}
+              side="offense"
+              personnelLabel={gameplan.personnelPackage.split(' ')[0] + ' PERS'}
+              team={userTeam}
+            />
+
+            <div className="bg-[#1D4ED8]/6 border-[1.5px] border-[#1D4ED8] rounded-[2px] p-3 space-y-1.5">
+              <label className="font-heading text-xs font-bold uppercase text-[#1D4ED8] flex items-center gap-1.5">
+                <Crosshair className="w-3.5 h-3.5" />
                 <span>Weekly Offensive Playbook Focus (Drill Existing Play):</span>
               </label>
               <select
                 value={selectedOffFocus}
                 onChange={(e) => handleStrategyChange('weeklyOffensiveFocus', e.target.value)}
-                className="w-full bg-slate-900 border border-blue-700/60 rounded-lg px-3 py-2 text-xs text-white font-extrabold focus:outline-none focus:border-blue-400"
+                className={selectClass}
               >
                 {currentOffPb.signaturePlays.map(playName => (
                   <option key={playName} value={playName}>{playName}</option>
                 ))}
               </select>
-              <p className="text-[11px] text-slate-400 leading-tight">
-                Devoting practice reps to this signature concept boosts its situational execution (+2.2 to +3.8) against {opponentTeam.abbreviation}.
+              <p className="font-tech text-[10px] text-[#4E565E] leading-tight">
+                Repping this base concept boosts situational execution (+2.2 to +3.8) against {opponentTeam.abbreviation}.
               </p>
             </div>
           </div>
 
-          {/* Locked Defensive Base Playbook + Weekly Focus */}
-          <div className="bg-slate-800/70 border border-slate-700/70 rounded-xl p-4 space-y-3">
+          {/* Locked Defensive Base Playbook + Weekly Focus + Play Diagram */}
+          <div className="draft-subpanel p-4 space-y-3 border-[#1C2127]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-amber-400" />
+              <span className="font-tech text-[10px] font-bold text-[#4E565E] uppercase tracking-wider flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5 text-[#C81E35]" />
                 <span>Base Defensive Playbook</span>
               </span>
-              <span className="text-xs font-black text-sky-400 bg-sky-950/60 px-2 py-0.5 rounded border border-sky-800">
+              <span className="font-tech text-[10px] font-bold text-[#C81E35] bg-[#C81E35]/10 px-2 py-0.5 rounded-[2px] border border-[#C81E35]/40 uppercase">
                 {currentDefPb.coordinatorTree}
               </span>
             </div>
 
-            <div className="bg-slate-900/90 border border-slate-700/80 rounded-xl px-3.5 py-2.5">
+            <div className="bg-[#FAFBF9] border border-[#C8D0C5] rounded-[2px] p-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-black text-white">{currentDefPb.playbookName}</span>
-                <span className="text-[10px] font-bold text-slate-400">{currentDefPb.primaryPersonnel}</span>
+                <span className="font-heading text-base font-bold uppercase text-[#14171A]">{currentDefPb.playbookName}</span>
+                <span className="font-tech text-[10px] font-bold text-[#4E565E]">{currentDefPb.primaryPersonnel}</span>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed mt-1.5">
+              <p className="text-xs text-[#4E565E] leading-relaxed mt-1">
                 {currentDefPb.description}
               </p>
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {currentDefPb.keyFormations.map(f => (
-                  <span key={f} className="text-[10px] font-semibold text-slate-300 bg-slate-800 border border-slate-700 px-2 py-0.5 rounded">
+                  <span key={f} className="font-tech text-[10px] font-semibold text-[#14171A] bg-[#E7EBE4] border border-[#C8D0C5] px-2 py-0.5 rounded-[2px]">
                     {f}
                   </span>
                 ))}
               </div>
             </div>
 
-            <div className="bg-sky-950/30 border border-sky-500/40 rounded-xl p-3 space-y-1.5">
-              <label className="text-xs font-extrabold text-sky-300 flex items-center gap-1.5">
-                <Crosshair className="w-3.5 h-3.5 text-sky-400" />
+            {/* Dynamic Defensive Coverage/Blitz Diagram */}
+            <PlayDiagramSvg
+              playName={selectedDefFocus}
+              side="defense"
+              personnelLabel={gameplan.defensivePrimaryCoverage}
+              team={userTeam}
+            />
+
+            <div className="bg-[#C81E35]/6 border-[1.5px] border-[#C81E35] rounded-[2px] p-3 space-y-1.5">
+              <label className="font-heading text-xs font-bold uppercase text-[#C81E35] flex items-center gap-1.5">
+                <Crosshair className="w-3.5 h-3.5" />
                 <span>Weekly Defensive Playbook Focus (Drill Existing Call):</span>
               </label>
               <select
                 value={selectedDefFocus}
                 onChange={(e) => handleStrategyChange('weeklyDefensiveFocus', e.target.value)}
-                className="w-full bg-slate-900 border border-sky-700/60 rounded-lg px-3 py-2 text-xs text-white font-extrabold focus:outline-none focus:border-sky-400"
+                className={selectClass}
               >
                 {currentDefPb.signaturePlays.map(playName => (
                   <option key={playName} value={playName}>{playName}</option>
                 ))}
               </select>
-              <p className="text-[11px] text-slate-400 leading-tight">
-                Repping this base defensive call sharpens pass-rush timing or coverage anticipation (+2.2 to +3.4) in key situations.
+              <p className="font-tech text-[10px] text-[#4E565E] leading-tight">
+                Sharpening this base call boosts pass-rush timing or coverage anticipation (+2.2 to +3.4) in key situations.
               </p>
             </div>
           </div>
@@ -549,215 +601,217 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
       </div>
 
       {/* SECTION 2: PERSONNEL, ALIGNMENT, TEMPO & DEFENSIVE SHELL */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
-        <div>
-          <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-            <FastForward className="w-4 h-4 text-amber-400" />
-            <span>Personnel, Alignment, Tempo & Defensive Shell</span>
+      <div className="draft-panel overflow-hidden">
+        <div className="draft-band px-5 py-2.5">
+          <h3 className="font-heading text-sm font-bold uppercase text-[#14171A] flex items-center gap-2">
+            <FastForward className="w-4 h-4 text-[#C81E35]" />
+            <span>02 // Personnel, Alignment, Tempo &amp; Defensive Shell</span>
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-[#4E565E] mt-0.5">
             {isEasy
               ? 'Your choices interact directly: conflicting combinations (such as heavy blitzes inside zone shells or Air Raid out of 13 Personnel) carry steep execution penalties.'
               : 'Configure your weekly personnel, spacing, tempo, offensive philosophy, and defensive coverage shell.'}
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
-            <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-blue-400" />
-              <span>Offensive Personnel:</span>
-            </label>
-            <select
-              value={gameplan.personnelPackage || '11 Personnel (1 TE, 1 RB, 3 WR)'}
-              onChange={(e) => handleStrategyChange('personnelPackage', e.target.value as PersonnelPackage)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
-            >
-              <option value="11 Personnel (1 TE, 1 RB, 3 WR)">11 Personnel (1 TE, 1 RB, 3 WR)</option>
-              <option value="12 Personnel (2 TE, 1 RB, 2 WR)">12 Personnel (2 TE, 1 RB, 2 WR)</option>
-              <option value="21 Personnel (1 TE, 2 RB, 2 WR)">21 Personnel (1 TE, 2 RB, 2 WR)</option>
-              <option value="13 Personnel (3 TE, 1 RB, 1 WR)">13 Personnel (3 TE, 1 RB, 1 WR)</option>
-              <option value="22 Personnel (2 TE, 2 RB, 1 WR)">22 Personnel (2 TE, 2 RB, 1 WR)</option>
-              <option value="10 Personnel (0 TE, 1 RB, 4 WR)">10 Personnel (0 TE, 1 RB, 4 WR)</option>
-            </select>
-            <p className="text-[11px] text-slate-400 leading-tight">
-              Determines exactly which skill players are on the field—and what defensive package (Base/Nickel/Dime) responds.
-            </p>
+        <div className="p-5 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="draft-subpanel p-3.5 space-y-2">
+              <label className="font-heading text-xs font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                <span>Offensive Personnel</span>
+              </label>
+              <select
+                value={gameplan.personnelPackage || '11 Personnel (1 TE, 1 RB, 3 WR)'}
+                onChange={(e) => handleStrategyChange('personnelPackage', e.target.value as PersonnelPackage)}
+                className={selectClass}
+              >
+                <option value="11 Personnel (1 TE, 1 RB, 3 WR)">11 Personnel (1 TE, 1 RB, 3 WR)</option>
+                <option value="12 Personnel (2 TE, 1 RB, 2 WR)">12 Personnel (2 TE, 1 RB, 2 WR)</option>
+                <option value="21 Personnel (1 TE, 2 RB, 2 WR)">21 Personnel (1 TE, 2 RB, 2 WR)</option>
+                <option value="13 Personnel (3 TE, 1 RB, 1 WR)">13 Personnel (3 TE, 1 RB, 1 WR)</option>
+                <option value="22 Personnel (2 TE, 2 RB, 1 WR)">22 Personnel (2 TE, 2 RB, 1 WR)</option>
+                <option value="10 Personnel (0 TE, 1 RB, 4 WR)">10 Personnel (0 TE, 1 RB, 4 WR)</option>
+              </select>
+              <p className="font-tech text-[10px] text-[#4E565E] leading-tight">
+                Controls which skill players are on the field—and what defensive package (Base/Nickel/Dime) responds.
+              </p>
+            </div>
+
+            <div className="draft-subpanel p-3.5 space-y-2">
+              <label className="font-heading text-xs font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+                <Sliders className="w-3.5 h-3.5 text-[#15803D]" />
+                <span>Formation Alignment</span>
+              </label>
+              <select
+                value={gameplan.formationAlignment || 'Balanced'}
+                onChange={(e) => handleStrategyChange('formationAlignment', e.target.value as FormationAlignment)}
+                className={selectClass}
+              >
+                <option value="Balanced">Balanced Splits</option>
+                <option value="Condensed / Heavy Box">Condensed / Heavy Box (Extra Blocking)</option>
+                <option value="Spread / Empty">Spread / Empty (5-Man Pro, Wide Space)</option>
+              </select>
+              <p className="font-tech text-[10px] text-[#4E565E] leading-tight">
+                Condensed adds TE chip help &amp; run leverage; Spread widens throwing windows with 5-man protection.
+              </p>
+            </div>
+
+            <div className="draft-subpanel p-3.5 space-y-2">
+              <label className="font-heading text-xs font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+                <FastForward className="w-3.5 h-3.5 text-[#B45309]" />
+                <span>Offensive Tempo</span>
+              </label>
+              <select
+                value={gameplan.tempo || 'Balanced'}
+                onChange={(e) => handleStrategyChange('tempo', e.target.value as TempoStrategy)}
+                className={selectClass}
+              >
+                <option value="Balanced">Balanced — Standard Cadence</option>
+                <option value="Up-Tempo (Hurry-Up)">Up-Tempo (Hurry-Up) — Fast Cadence</option>
+                <option value="Turbo (No-Huddle / Tempo Trap)">Turbo (No-Huddle) — Locks Defensive Subs</option>
+                <option value="Chew Clock (Ground Control)">Chew Clock — Ball Control</option>
+              </select>
+              <p className="font-tech text-[10px] text-[#4E565E] leading-tight">
+                No-huddle locks the defense in its previous shell; Chew Clock drains clock and protects a lead.
+              </p>
+            </div>
           </div>
 
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
-            <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Formation Alignment:</span>
-            </label>
-            <select
-              value={gameplan.formationAlignment || 'Balanced'}
-              onChange={(e) => handleStrategyChange('formationAlignment', e.target.value as FormationAlignment)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
-            >
-              <option value="Balanced">Balanced Splits</option>
-              <option value="Condensed / Heavy Box">Condensed / Heavy Box (Extra Blocking)</option>
-              <option value="Spread / Empty">Spread / Empty (5-Man Pro, Wide Space)</option>
-            </select>
-            <p className="text-[11px] text-slate-400 leading-tight">
-              Condensed adds TE chip help & run leverage; Spread removes pass-pro chips to widen throwing windows.
-            </p>
-          </div>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="draft-subpanel p-3.5 space-y-2">
+              <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Offensive Philosophy</label>
+              <select
+                value={gameplan.offensiveStyle}
+                onChange={(e) => handleStrategyChange('offensiveStyle', e.target.value)}
+                className={selectClass}
+              >
+                <option value="Balanced">Balanced Attack</option>
+                <option value="Power Ground">{isEasy ? 'Power Ground (Beats 2-High)' : 'Power Ground'}</option>
+                <option value="Play Action Heavy">{isEasy ? 'Play Action Heavy (Beats Cover 2)' : 'Play Action Heavy'}</option>
+                <option value="Quick West Coast">{isEasy ? 'Quick West Coast (Beats Blitzes)' : 'Quick West Coast'}</option>
+                <option value="Air Raid">{isEasy ? 'Air Raid (Beats Cover 3/Man)' : 'Air Raid'}</option>
+              </select>
+            </div>
 
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
-            <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-              <FastForward className="w-3.5 h-3.5 text-amber-400" />
-              <span>Offensive Tempo:</span>
-            </label>
-            <select
-              value={gameplan.tempo || 'Balanced'}
-              onChange={(e) => handleStrategyChange('tempo', e.target.value as TempoStrategy)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
-            >
-              <option value="Balanced">Balanced — Standard Cadence</option>
-              <option value="Up-Tempo (Hurry-Up)">Up-Tempo (Hurry-Up) — Fast Cadence</option>
-              <option value="Turbo (No-Huddle / Tempo Trap)">Turbo (No-Huddle) — Locks Defensive Subs</option>
-              <option value="Chew Clock (Ground Control)">Chew Clock — Ball Control</option>
-            </select>
-            <p className="text-[11px] text-slate-400 leading-tight">
-              No-huddle locks the defense in its previous personnel shell; Chew Clock drains clock and protects a lead.
-            </p>
-          </div>
-        </div>
+            <div className="draft-subpanel p-3.5 space-y-2">
+              <label className="font-heading text-xs font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                <span>Primary Coverage</span>
+              </label>
+              <select
+                value={gameplan.defensivePrimaryCoverage}
+                onChange={(e) => handleStrategyChange('defensivePrimaryCoverage', e.target.value)}
+                className={selectClass}
+              >
+                <option value="Cover 3 Sky">{isEasy ? 'Cover 3 Sky (8-Man Box / 3-Deep)' : 'Cover 3 Sky'}</option>
+                <option value="Cover 2 Zone">{isEasy ? 'Cover 2 Zone (Kills Quick Game)' : 'Cover 2 Zone'}</option>
+                <option value="Cover 4 Quarters">{isEasy ? 'Cover 4 Quarters (Stops Deep Shots)' : 'Cover 4 Quarters'}</option>
+                <option value="Cover 1 Man">{isEasy ? 'Cover 1 Man (Tight Man + Box)' : 'Cover 1 Man'}</option>
+                <option value="Cover 0 All-Out">{isEasy ? 'Cover 0 All-Out (Zero Deep Help)' : 'Cover 0 All-Out'}</option>
+              </select>
+            </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-1">
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
-            <label className="text-xs font-bold text-slate-300 block">Offensive Philosophy:</label>
-            <select
-              value={gameplan.offensiveStyle}
-              onChange={(e) => handleStrategyChange('offensiveStyle', e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
-            >
-              <option value="Balanced">Balanced Attack</option>
-              <option value="Power Ground">{isEasy ? 'Power Ground (Beats 2-High)' : 'Power Ground'}</option>
-              <option value="Play Action Heavy">{isEasy ? 'Play Action Heavy (Beats Cover 2)' : 'Play Action Heavy'}</option>
-              <option value="Quick West Coast">{isEasy ? 'Quick West Coast (Beats Blitzes)' : 'Quick West Coast'}</option>
-              <option value="Air Raid">{isEasy ? 'Air Raid (Beats Cover 3/Man)' : 'Air Raid'}</option>
-            </select>
-          </div>
+            <div className="draft-subpanel p-3.5 space-y-2">
+              <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Defensive Blitz Rate</label>
+              <select
+                value={gameplan.defensiveBlitzRate}
+                onChange={(e) => handleStrategyChange('defensiveBlitzRate', e.target.value)}
+                className={selectClass}
+              >
+                <option value="Conservative (15%)">{isEasy ? 'Conservative (15% — 7 Drop)' : 'Conservative (15%)'}</option>
+                <option value="Balanced (30%)">Balanced (30%)</option>
+                <option value="Aggressive (45%)">Aggressive (45%)</option>
+                <option value="House Blitz (60%)">{isEasy ? 'House Blitz (60% — Man Only!)' : 'House Blitz (60%)'}</option>
+              </select>
+            </div>
 
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
-            <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5 text-sky-400" />
-              <span>Primary Coverage:</span>
-            </label>
-            <select
-              value={gameplan.defensivePrimaryCoverage}
-              onChange={(e) => handleStrategyChange('defensivePrimaryCoverage', e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
-            >
-              <option value="Cover 3 Sky">{isEasy ? 'Cover 3 Sky (8-Man Box / 3-Deep)' : 'Cover 3 Sky'}</option>
-              <option value="Cover 2 Zone">{isEasy ? 'Cover 2 Zone (Kills Quick Game)' : 'Cover 2 Zone'}</option>
-              <option value="Cover 4 Quarters">{isEasy ? 'Cover 4 Quarters (Stops Deep Shots)' : 'Cover 4 Quarters'}</option>
-              <option value="Cover 1 Man">{isEasy ? 'Cover 1 Man (Tight Man + Box)' : 'Cover 1 Man'}</option>
-              <option value="Cover 0 All-Out">{isEasy ? 'Cover 0 All-Out (Zero Deep Help)' : 'Cover 0 All-Out'}</option>
-            </select>
-          </div>
-
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-2">
-            <label className="text-xs font-bold text-slate-300 block">Defensive Blitz Rate:</label>
-            <select
-              value={gameplan.defensiveBlitzRate}
-              onChange={(e) => handleStrategyChange('defensiveBlitzRate', e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
-            >
-              <option value="Conservative (15%)">{isEasy ? 'Conservative (15% — 7 Drop)' : 'Conservative (15%)'}</option>
-              <option value="Balanced (30%)">Balanced (30%)</option>
-              <option value="Aggressive (45%)">Aggressive (45%)</option>
-              <option value="House Blitz (60%)">{isEasy ? 'House Blitz (60% — Man Only!)' : 'House Blitz (60%)'}</option>
-            </select>
-          </div>
-
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 flex flex-col justify-center">
-            <label className="flex items-center gap-2.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={gameplan.stopTheRunPriority}
-                onChange={(e) => handleStrategyChange('stopTheRunPriority', e.target.checked)}
-                className="accent-blue-500 w-4 h-4"
-              />
-              <div className="text-xs">
-                <div className="font-bold text-white">Stop-the-Run Box Focus</div>
-                <div className="text-[10px] text-slate-400">Adds +3.2 run-fit leverage on early downs.</div>
-              </div>
-            </label>
-          </div>
-        </div>
-
-        {/* Sub-Strategy Matchup Rules */}
-        <div className="space-y-2 pt-2">
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Tactical Matchup & Sub-Package Rules:</span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {DEFAULT_SUB_STRATEGY_RULES.map(rule => {
-              const isActive = activeRuleIds.includes(rule.id);
-              return (
-                <div
-                  key={rule.id}
-                  onClick={() => toggleSubRule(rule.id)}
-                  className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                    isActive
-                      ? 'bg-amber-950/40 border-amber-500 text-white shadow-md'
-                      : 'bg-slate-800/50 border-slate-700/60 text-slate-400 hover:border-slate-600'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1 gap-2">
-                    <span className="font-extrabold text-sm text-white">{rule.name}</span>
-                    <span className={`text-[10px] font-black px-2 py-0.5 rounded shrink-0 ${
-                      isActive ? 'bg-amber-500 text-slate-950' : 'bg-slate-700 text-slate-400'
-                    }`}>
-                      {isActive ? 'ACTIVE' : 'INACTIVE'}
-                    </span>
-                  </div>
-                  <div className="text-xs text-slate-300 mt-1">
-                    <span className="text-slate-400">Trigger:</span> {rule.triggerCondition}
-                  </div>
-                  <div className="text-xs text-amber-300 font-semibold mt-1">
-                    {rule.tacticalAction}
-                  </div>
+            <div className="draft-subpanel p-3.5 flex flex-col justify-center">
+              <label className="flex items-center gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={gameplan.stopTheRunPriority}
+                  onChange={(e) => handleStrategyChange('stopTheRunPriority', e.target.checked)}
+                  className="accent-[#14171A] w-4 h-4"
+                />
+                <div>
+                  <div className="font-heading text-xs font-bold uppercase text-[#14171A]">Stop-the-Run Box Focus</div>
+                  <div className="font-tech text-[10px] text-[#4E565E]">+3.2 run-fit leverage on early downs.</div>
                 </div>
-              );
-            })}
+              </label>
+            </div>
+          </div>
+
+          {/* Sub-Strategy Matchup Rules */}
+          <div className="space-y-2.5 pt-2 border-t border-[#C8D0C5]">
+            <div className="font-heading text-xs font-bold text-[#4E565E] uppercase tracking-wider flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
+              <span>Tactical Matchup &amp; Sub-Package Rules</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {DEFAULT_SUB_STRATEGY_RULES.map(rule => {
+                const isActive = activeRuleIds.includes(rule.id);
+                return (
+                  <div
+                    key={rule.id}
+                    onClick={() => toggleSubRule(rule.id)}
+                    className={`p-3.5 rounded-[2px] border-[1.5px] cursor-pointer transition-all ${
+                      isActive
+                        ? 'bg-[#1D4ED8]/8 border-[#1D4ED8] shadow-[2px_2px_0_rgba(29,78,216,0.2)]'
+                        : 'bg-[#FAFBF9] border-[#C8D0C5] hover:border-[#1C2127]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1 gap-2">
+                      <span className="font-heading font-bold text-sm uppercase text-[#14171A]">{rule.name}</span>
+                      <span className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] shrink-0 ${
+                        isActive ? 'bg-[#1D4ED8] text-[#FAFBF9]' : 'bg-[#E7EBE4] text-[#4E565E]'
+                      }`}>
+                        {isActive ? '[ACTIVE]' : 'OFF'}
+                      </span>
+                    </div>
+                    <div className="font-tech text-[11px] text-[#4E565E]">
+                      <span className="font-bold text-[#14171A]">TRIGGER:</span> {rule.triggerCondition}
+                    </div>
+                    <div className="text-xs text-[#1D4ED8] font-semibold mt-1">
+                      {rule.tacticalAction}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
       {/* SECTION 3: SKILL POSITION TOUCH TARGETS MATRIX */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-5">
-        <div>
-          <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-            <Target className="w-4 h-4 text-blue-400" />
-            <span>Skill Position Target Touches Calibration</span>
+      <div className="draft-panel overflow-hidden">
+        <div className="draft-band px-5 py-2.5">
+          <h3 className="font-heading text-sm font-bold uppercase text-[#14171A] flex items-center gap-2">
+            <Target className="w-4 h-4 text-[#1D4ED8]" />
+            <span>03 // Skill Position Target Touches Calibration</span>
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Only players eligible in your selected personnel package can receive targets. Force-feeding any single player (&gt;36% share) makes your passing attack predictable.
+          <p className="text-xs text-[#4E565E] mt-0.5">
+            Only players eligible in your selected personnel package can receive targets. Force-feeding any single target (&gt;36% share) tips coverage.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-4">
-            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-              <TrendingUp className="w-3.5 h-3.5 text-amber-400" />
+        <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="draft-subpanel p-4 space-y-4">
+            <h4 className="font-heading text-xs font-bold text-[#4E565E] uppercase tracking-wider flex items-center gap-1.5">
+              <TrendingUp className="w-3.5 h-3.5 text-[#C81E35]" />
               <span>Backfield Carry Distribution</span>
             </h4>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs gap-2">
                 <div>
-                  <span className="font-bold text-white">RB1: {rb1.name}</span>
-                  <span className="text-[10px] text-slate-400 ml-1.5">
+                  <span className="font-heading font-bold uppercase text-[#14171A]">RB1: {rb1.name}</span>
+                  <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
                     {formatHeight(rb1.heightInches)}, {rb1.weightLbs} lbs • {rb1.attributes.speed} SPD / {rb1.attributes.breakTackle} BTK
                   </span>
                 </div>
-                <span className="text-amber-400 font-extrabold shrink-0">{rb1Carries} Carries</span>
+                <span className="font-tech text-xs font-bold text-[#C81E35] shrink-0">{rb1Carries} CAR</span>
               </div>
               <input
                 type="range"
@@ -765,19 +819,19 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 max="30"
                 value={rb1Carries}
                 onChange={(e) => updateTouchTargets({ rb1Carries: Number(e.target.value) })}
-                className="w-full accent-amber-500 cursor-pointer"
+                className="w-full cursor-pointer"
               />
             </div>
 
-            <div className="space-y-1.5 pt-2 border-t border-slate-700/50">
+            <div className="space-y-1.5 pt-3 border-t border-[#C8D0C5]">
               <div className="flex items-center justify-between text-xs gap-2">
                 <div>
-                  <span className="font-bold text-white">RB2: {rb2.name}</span>
-                  <span className="text-[10px] text-slate-400 ml-1.5">
+                  <span className="font-heading font-bold uppercase text-[#14171A]">RB2: {rb2.name}</span>
+                  <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
                     {formatHeight(rb2.heightInches)}, {rb2.weightLbs} lbs • {rb2.attributes.speed} SPD / {rb2.attributes.agility} AGI
                   </span>
                 </div>
-                <span className="text-amber-400 font-extrabold shrink-0">{rb2Carries} Carries</span>
+                <span className="font-tech text-xs font-bold text-[#C81E35] shrink-0">{rb2Carries} CAR</span>
               </div>
               <input
                 type="range"
@@ -785,14 +839,14 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 max="18"
                 value={rb2Carries}
                 onChange={(e) => updateTouchTargets({ rb2Carries: Number(e.target.value) })}
-                className="w-full accent-amber-500 cursor-pointer"
+                className="w-full cursor-pointer"
               />
             </div>
           </div>
 
-          <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 space-y-4">
-            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-              <PieChart className="w-3.5 h-3.5 text-blue-400" />
+          <div className="draft-subpanel p-4 space-y-4">
+            <h4 className="font-heading text-xs font-bold text-[#4E565E] uppercase tracking-wider flex items-center gap-1.5">
+              <PieChart className="w-3.5 h-3.5 text-[#1D4ED8]" />
               <span>Passing Target Share Matrix</span>
             </h4>
 
@@ -801,12 +855,12 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               <div>
                 <div className="flex items-center justify-between text-xs mb-1 gap-2">
                   <div>
-                    <span className="font-bold text-white">WR1: {wr1.name}</span>
-                    <span className="text-[10px] text-slate-400 ml-1.5">
+                    <span className="font-heading font-bold uppercase text-[#14171A]">WR1: {wr1.name}</span>
+                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
                       {formatHeight(wr1.heightInches)}, {wr1.attributes.speed} SPD / {wr1.attributes.routeRunning} RTE
                     </span>
                   </div>
-                  <span className="text-blue-400 font-black shrink-0">{wr1Share}%</span>
+                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr1Share}%</span>
                 </div>
                 <input
                   type="range"
@@ -814,7 +868,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   max="45"
                   value={wr1Share}
                   onChange={(e) => updateTouchTargets({ wr1Share: Number(e.target.value) })}
-                  className="w-full accent-blue-500 cursor-pointer"
+                  className="w-full cursor-pointer"
                 />
               </div>
 
@@ -822,17 +876,17 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               <div className={eligibleRoles.includes('WR2') ? '' : 'opacity-45'}>
                 <div className="flex items-center justify-between text-xs mb-1 gap-2">
                   <div>
-                    <span className="font-bold text-white">WR2: {wr2.name}</span>
+                    <span className="font-heading font-bold uppercase text-[#14171A]">WR2: {wr2.name}</span>
                     {!eligibleRoles.includes('WR2') && (
-                      <span className="text-[9px] font-black uppercase ml-1.5 px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800">
-                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} Pers.)
+                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#C81E35]/10 text-[#C81E35] border border-[#C81E35]">
+                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
                       </span>
                     )}
-                    <span className="text-[10px] text-slate-400 ml-1.5">
+                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
                       {formatHeight(wr2.heightInches)}, {wr2.attributes.speed} SPD / {wr2.attributes.routeRunning} RTE
                     </span>
                   </div>
-                  <span className="text-blue-400 font-black shrink-0">{wr2Share}%</span>
+                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr2Share}%</span>
                 </div>
                 <input
                   type="range"
@@ -841,7 +895,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   disabled={!eligibleRoles.includes('WR2')}
                   value={wr2Share}
                   onChange={(e) => updateTouchTargets({ wr2Share: Number(e.target.value) })}
-                  className="w-full accent-blue-500 cursor-pointer"
+                  className="w-full cursor-pointer"
                 />
               </div>
 
@@ -849,17 +903,17 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               <div className={eligibleRoles.includes('TE1') ? '' : 'opacity-45'}>
                 <div className="flex items-center justify-between text-xs mb-1 gap-2">
                   <div>
-                    <span className="font-bold text-white">TE1: {te1.name}</span>
+                    <span className="font-heading font-bold uppercase text-[#14171A]">TE1: {te1.name}</span>
                     {!eligibleRoles.includes('TE1') && (
-                      <span className="text-[9px] font-black uppercase ml-1.5 px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-800">
-                        OFF FIELD (10 Pers.)
+                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#C81E35]/10 text-[#C81E35] border border-[#C81E35]">
+                        OFF FIELD (10 PERS)
                       </span>
                     )}
-                    <span className="text-[10px] text-slate-400 ml-1.5">
+                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
                       {formatHeight(te1.heightInches)}, {te1.attributes.speed} SPD / {te1.attributes.routeRunning} RTE
                     </span>
                   </div>
-                  <span className="text-blue-400 font-black shrink-0">{te1Share}%</span>
+                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{te1Share}%</span>
                 </div>
                 <input
                   type="range"
@@ -868,7 +922,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   disabled={!eligibleRoles.includes('TE1')}
                   value={te1Share}
                   onChange={(e) => updateTouchTargets({ te1Share: Number(e.target.value) })}
-                  className="w-full accent-blue-500 cursor-pointer"
+                  className="w-full cursor-pointer"
                 />
               </div>
 
@@ -876,17 +930,17 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               <div className={eligibleRoles.includes('TE2') ? '' : 'opacity-45'}>
                 <div className="flex items-center justify-between text-xs mb-1 gap-2">
                   <div>
-                    <span className="font-bold text-slate-200">TE2: {te2.name}</span>
+                    <span className="font-heading font-bold uppercase text-[#14171A]">TE2: {te2.name}</span>
                     {!eligibleRoles.includes('TE2') && (
-                      <span className="text-[9px] font-black uppercase ml-1.5 px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
-                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} Pers.)
+                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
+                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
                       </span>
                     )}
-                    <span className="text-[10px] text-slate-400 ml-1.5">
+                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
                       {formatHeight(te2.heightInches)}, {te2.attributes.speed} SPD / {te2.attributes.routeRunning} RTE
                     </span>
                   </div>
-                  <span className="text-slate-300 font-black shrink-0">{te2Share}%</span>
+                  <span className="font-tech font-bold text-[#14171A] shrink-0">{te2Share}%</span>
                 </div>
                 <input
                   type="range"
@@ -895,19 +949,19 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   disabled={!eligibleRoles.includes('TE2')}
                   value={te2Share}
                   onChange={(e) => updateTouchTargets({ te2Share: Number(e.target.value) })}
-                  className="w-full accent-slate-400 cursor-pointer"
+                  className="w-full cursor-pointer"
                 />
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-700/50">
-              <label className="text-xs font-bold text-slate-300 block mb-1">
-                Red Zone Goal-Line Priority Target:
+            <div className="pt-3 border-t border-[#C8D0C5]">
+              <label className="font-heading text-xs font-bold uppercase text-[#14171A] block mb-1.5">
+                Red Zone Goal-Line Priority Target
               </label>
               <select
                 value={redzoneTargetId}
                 onChange={(e) => updateTouchTargets({ redzoneTargetId: e.target.value })}
-                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white font-semibold"
+                className={selectClass}
               >
                 <option value={wr1.id}>{wr1.name} (WR1 • {formatHeight(wr1.heightInches)}, {wr1.attributes.catching} CTH)</option>
                 <option value={wr2.id}>{wr2.name} (WR2 • {formatHeight(wr2.heightInches)}, {wr2.attributes.catching} CTH)</option>
@@ -921,114 +975,121 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
       </div>
 
       {/* SECTION 4: WEEKLY SPECIALTY INSTALLS */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="draft-panel overflow-hidden">
+        <div className="draft-band px-5 py-3 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                <Zap className="w-4 h-4 text-amber-400 fill-amber-400" />
-                <span>Weekly Specialty Installs (New Wrinkles)</span>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h3 className="font-heading text-sm font-bold uppercase text-[#14171A] flex items-center gap-2">
+                <Zap className="w-4 h-4 text-[#C81E35]" />
+                <span>04 // Weekly Specialty Installs (New Wrinkles)</span>
               </h3>
-              <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-400 border border-blue-500/30">
-                {installedCount} of {maxSlots} Slots Used
+              <span className="font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]">
+                {installedCount} OF {maxSlots} SLOTS USED
               </span>
             </div>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-[#4E565E] mt-0.5">
               Add targeted opponent-specific concepts on top of your locked season playbook. Upgrade your Coach Skill Tree to unlock up to 5 weekly specialty slots.
             </p>
           </div>
 
           {maxSlots < 5 && (
             <button
+              type="button"
               onClick={onOpenSkillTree}
-              className="text-xs text-blue-400 hover:text-blue-300 font-bold flex items-center gap-1 border border-blue-500/30 bg-blue-950/40 px-3 py-1.5 rounded-lg transition-colors cursor-pointer shrink-0"
+              className="font-heading text-xs text-[#1D4ED8] hover:bg-[#1D4ED8] hover:text-[#FAFBF9] font-bold uppercase tracking-wider border border-[#1D4ED8] bg-[#FAFBF9] px-3 py-1.5 rounded-[2px] transition-colors cursor-pointer shrink-0"
             >
-              <span>+ Unlock More Install Slots in Skill Tree</span>
+              + Unlock More Install Slots
             </button>
           )}
         </div>
 
-        {installedCount > 0 && (
-          <div className="bg-slate-800/70 border border-slate-700/80 rounded-xl p-3.5 space-y-2">
-            <div className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-1">
-              Active Weekly Install Callout Sheet:
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {gameplan.installedPlays.map((p) => (
-                <div key={p.id} className="bg-slate-900/90 border border-emerald-500/50 rounded-lg p-2.5 flex items-center justify-between gap-2 shadow">
-                  <div className="truncate">
-                    <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                      {p.name}
-                    </div>
-                    <div className="text-[10px] text-emerald-400 truncate">{p.category} • {p.bonusEffect}</div>
-                  </div>
-                  <button
-                    onClick={() => handleToggleInstall(p)}
-                    className="text-slate-500 hover:text-rose-400 p-1 transition-colors cursor-pointer"
-                    title="Remove from weekly install"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-          {INSTALL_CATALOG.map((play) => {
-            const isInstalled = gameplan.installedPlays.some(p => p.id === play.id);
-            return (
-              <div
-                key={play.id}
-                className={`rounded-xl p-3.5 border transition-all ${
-                  isInstalled
-                    ? 'bg-emerald-950/30 border-emerald-500/70 shadow-md'
-                    : 'bg-slate-800/60 border-slate-700/60 hover:border-slate-600'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className={`text-[10px] font-black px-2 py-0.5 rounded ${
-                        play.type === 'Offense' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' : 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                      }`}>
-                        {play.type} • {play.category}
-                      </span>
-                      <span className="text-[11px] text-slate-400">{play.formation}</span>
-                    </div>
-                    <div className="text-sm font-extrabold text-white">{play.name}</div>
-                    <div className="text-xs text-slate-300 mt-1">{play.description}</div>
-                    <div className="text-xs text-amber-300 font-semibold mt-1.5">{play.bonusEffect}</div>
-                  </div>
-
-                  <button
-                    onClick={() => handleToggleInstall(play)}
-                    className={`shrink-0 text-xs font-black px-3 py-1.5 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${
-                      isInstalled
-                        ? 'bg-rose-600/80 hover:bg-rose-600 text-white'
-                        : installedCount >= maxSlots
-                        ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                        : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow'
-                    }`}
-                  >
-                    {isInstalled ? (
-                      <>
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove</span>
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Install</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+        <div className="p-5 space-y-4">
+          {installedCount > 0 && (
+            <div className="bg-[#15803D]/6 border-[1.5px] border-[#15803D] rounded-[2px] p-3.5 space-y-2">
+              <div className="font-tech text-[10px] font-bold text-[#15803D] uppercase tracking-wider">
+                Active Weekly Install Callout Sheet:
               </div>
-            );
-          })}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {gameplan.installedPlays.map((p) => (
+                  <div key={p.id} className="bg-[#FAFBF9] border border-[#15803D] rounded-[2px] p-2.5 flex items-center justify-between gap-2">
+                    <div className="truncate">
+                      <div className="font-heading text-xs font-bold uppercase text-[#14171A] truncate flex items-center gap-1.5">
+                        <span className="w-2 h-2 bg-[#15803D]" />
+                        {p.name}
+                      </div>
+                      <div className="font-tech text-[10px] text-[#15803D] truncate">{p.category} • {p.bonusEffect}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleInstall(p)}
+                      className="text-[#4E565E] hover:text-[#C81E35] p-1 transition-colors cursor-pointer"
+                      title="Remove from weekly install"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {INSTALL_CATALOG.map((play) => {
+              const isInstalled = gameplan.installedPlays.some(p => p.id === play.id);
+              return (
+                <div
+                  key={play.id}
+                  className={`rounded-[2px] p-3.5 border-[1.5px] transition-all ${
+                    isInstalled
+                      ? 'bg-[#15803D]/6 border-[#15803D]'
+                      : 'bg-[#FAFBF9] border-[#C8D0C5] hover:border-[#1C2127]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        <span className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] border uppercase ${
+                          play.type === 'Offense'
+                            ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]/40'
+                            : 'bg-[#C81E35]/10 text-[#C81E35] border-[#C81E35]/40'
+                        }`}>
+                          {play.type} • {play.category}
+                        </span>
+                        <span className="font-tech text-[10px] text-[#4E565E]">{play.formation}</span>
+                      </div>
+                      <div className="font-heading text-sm font-bold uppercase text-[#14171A]">{play.name}</div>
+                      <div className="text-xs text-[#4E565E] mt-1">{play.description}</div>
+                      <div className="font-tech text-[11px] text-[#1D4ED8] font-semibold mt-1.5">{play.bonusEffect}</div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleInstall(play)}
+                      className={`shrink-0 font-heading text-xs font-bold uppercase px-3 py-1.5 rounded-[2px] border transition-colors flex items-center gap-1 cursor-pointer ${
+                        isInstalled
+                          ? 'bg-[#C81E35] border-[#C81E35] text-[#FAFBF9] hover:bg-[#14171A]'
+                          : installedCount >= maxSlots
+                            ? 'bg-[#E7EBE4] border-[#C8D0C5] text-[#737D87] cursor-not-allowed'
+                            : 'bg-[#14171A] border-[#14171A] text-[#FAFBF9] hover:bg-[#1D4ED8] hover:border-[#1D4ED8]'
+                      }`}
+                    >
+                      {isInstalled ? (
+                        <>
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Install</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
 

@@ -27,6 +27,7 @@ import { StandingsView } from './components/StandingsView';
 import { CoachTreeView } from './components/CoachTreeView';
 import { CareerOnboardingView, InitialSchemeChoice } from './components/CareerOnboardingView';
 import { OffseasonHubView } from './components/OffseasonHubView';
+import { YardLineRail } from './components/PlayDiagramSvg';
 import { PersonnelPackage, TempoStrategy } from './types/strategy';
 import confetti from 'canvas-confetti';
 
@@ -635,8 +636,17 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
-      
+    <div
+      className="min-h-screen text-[#14171A] flex flex-col font-sans selection:bg-[#1D4ED8] selection:text-white xl:pl-9 relative"
+      style={
+        {
+          '--team-primary': userTeam.colors.primary,
+          '--team-accent': userTeam.colors.accent || '#1D4ED8',
+        } as React.CSSProperties
+      }
+    >
+      <YardLineRail />
+
       {/* Top Header */}
       <Header
         coach={coach}
@@ -658,7 +668,7 @@ export const App: React.FC = () => {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 relative z-10">
         
         {activeTab === 'dashboard' && (
           <DashboardView

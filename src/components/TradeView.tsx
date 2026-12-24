@@ -4,6 +4,7 @@ import { Player } from '../types/player';
 import { DraftPick, TradeOfferItem } from '../types/draft';
 import { CoachProfile } from '../types/coach';
 import { evaluateTrade, calculatePlayerTradeValue, calculatePickTradeValue } from '../engine/tradeEngine';
+import { TeamLogo } from './TeamLogo';
 import confetti from 'canvas-confetti';
 import { 
   Repeat, 
@@ -123,28 +124,38 @@ export const TradeView: React.FC<TradeViewProps> = ({
     <div className="space-y-6 pb-12">
       
       {/* Trade Center Banner */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-black text-white flex items-center gap-2">
-            <ArrowRightLeft className="w-6 h-6 text-blue-400" />
-            <span>NFL Trade Machine & Asset Center</span>
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Negotiate trades for proven superstars and future draft capital with opposing front offices.
-          </p>
+      <div className="draft-panel reg-corners p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <TeamLogo team={userTeam} size="lg" />
+          <ArrowRightLeft className="w-5 h-5 text-[#1D4ED8]" />
+          <TeamLogo team={targetTeam} size="lg" />
+          <div>
+            <span className="font-tech text-[10px] font-bold uppercase tracking-widest text-[#1D4ED8]">
+              FRONT OFFICE // ASSET EXCHANGE
+            </span>
+            <h2 className="font-display text-3xl font-bold text-[#14171A] leading-none mt-0.5">
+              NFL TRADE MACHINE
+            </h2>
+            <p className="text-xs text-[#4E565E] mt-1">
+              Negotiate trades for proven starters and draft capital across all 32 franchises.
+            </p>
+          </div>
         </div>
 
         {coach.skills['lead_t2'] && (
-          <div className="bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow">
-            <Sparkles className="w-4 h-4 text-emerald-400" />
-            <span>Trade Guru Active: 10% AI Discount</span>
+          <div className="bg-[#15803D]/10 border border-[#15803D] text-[#15803D] px-3 py-1.5 rounded-[2px] font-tech text-xs font-bold flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 text-[#15803D]" />
+            <span>TRADE GURU ACTIVE: 10% AI DISCOUNT</span>
           </div>
         )}
       </div>
 
       {/* Target Team Selector */}
-      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <label className="text-xs font-bold text-slate-300">Select Trading Partner:</label>
+      <div className="draft-panel p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <TeamLogo team={targetTeam} size="sm" />
+          <label className="font-heading text-xs font-bold uppercase text-[#14171A]">Trading Partner:</label>
+        </div>
         <select
           value={selectedTargetTeamId}
           onChange={(e) => {
@@ -152,7 +163,7 @@ export const TradeView: React.FC<TradeViewProps> = ({
             setTargetOffers([]);
             setTradeStatusMessage(null);
           }}
-          className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-bold min-w-[240px]"
+          className="bg-[#FAFBF9] border-[1.5px] border-[#1C2127] rounded-[2px] px-3 py-2 font-tech text-xs text-[#14171A] font-bold min-w-[260px]"
         >
           {otherTeams.map(t => (
             <option key={t.id} value={t.id}>
@@ -166,21 +177,21 @@ export const TradeView: React.FC<TradeViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         
         {/* LEFT: USER TEAM ASSETS */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 shadow-[3px_3px_0_rgba(20,23,26,0.07)] space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-[#1C2127]">
             <div>
-              <span className="text-[10px] uppercase font-bold text-blue-400">YOUR ASSETS</span>
-              <h3 className="text-base font-extrabold text-white">{userTeam.name}</h3>
+              <span className="text-[10px] uppercase font-bold text-[#1D4ED8]">YOUR ASSETS</span>
+              <h3 className="text-base font-extrabold text-[#14171A]">{userTeam.name}</h3>
             </div>
             <div className="text-right">
-              <div className="text-[10px] text-slate-400">Offer Value</div>
-              <div className="text-base font-black text-blue-400">{evaluation.userValue} PTS</div>
+              <div className="text-[10px] text-[#4E565E]">Offer Value</div>
+              <div className="text-base font-black text-[#1D4ED8]">{evaluation.userValue} PTS</div>
             </div>
           </div>
 
           {/* User Players List */}
           <div className="space-y-2">
-            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Players Available:</div>
+            <div className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">Players Available:</div>
             <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1 scrollbar-thin">
               {userTeam.roster.map(p => {
                 const isSelected = userOffers.some(o => o.type === 'player' && o.playerId === p.id);
@@ -191,18 +202,18 @@ export const TradeView: React.FC<TradeViewProps> = ({
                     onClick={() => handleToggleUserPlayer(p.id)}
                     className={`p-2.5 rounded-lg border text-xs flex items-center justify-between cursor-pointer transition-all ${
                       isSelected
-                        ? 'bg-blue-950/60 border-blue-500 text-white shadow'
-                        : 'bg-slate-800/60 border-slate-700/60 text-slate-300 hover:border-slate-600'
+                        ? 'bg-[#1D4ED8]/8 border-blue-500 text-[#14171A] shadow'
+                        : 'bg-[#F2F4F0] border-[#C8D0C5] text-[#14171A] hover:border-slate-600'
                     }`}
                   >
                     <div>
-                      <span className="font-black text-blue-400 mr-2">{p.position}</span>
-                      <strong className="text-white">{p.name}</strong>
-                      <span className="text-slate-400 ml-1.5 font-semibold">{p.overall} OVR • Age {p.age}</span>
+                      <span className="font-black text-[#1D4ED8] mr-2">{p.position}</span>
+                      <strong className="text-[#14171A]">{p.name}</strong>
+                      <span className="text-[#4E565E] ml-1.5 font-semibold">{p.overall} OVR • Age {p.age}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-slate-400">{val} pts</span>
-                      {isSelected ? <Trash2 className="w-3.5 h-3.5 text-rose-400" /> : <Plus className="w-3.5 h-3.5 text-blue-400" />}
+                      <span className="text-[#4E565E]">{val} pts</span>
+                      {isSelected ? <Trash2 className="w-3.5 h-3.5 text-[#C81E35]" /> : <Plus className="w-3.5 h-3.5 text-[#1D4ED8]" />}
                     </div>
                   </div>
                 );
@@ -211,8 +222,8 @@ export const TradeView: React.FC<TradeViewProps> = ({
           </div>
 
           {/* User Draft Picks */}
-          <div className="space-y-2 pt-2 border-t border-slate-800">
-            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Draft Picks:</div>
+          <div className="space-y-2 pt-2 border-t border-[#1C2127]">
+            <div className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">Draft Picks:</div>
             <div className="flex flex-wrap gap-2">
               {userPicks.slice(0, 7).map(pick => {
                 const isSelected = userOffers.some(o => o.type === 'pick' && o.pickId === pick.id);
@@ -223,8 +234,8 @@ export const TradeView: React.FC<TradeViewProps> = ({
                     onClick={() => handleToggleUserPick(pick.id)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
                       isSelected
-                        ? 'bg-blue-600 border-blue-400 text-white shadow'
-                        : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-600'
+                        ? 'bg-blue-600 border-blue-400 text-[#FAFBF9] shadow'
+                        : 'bg-[#F2F4F0] border-[#C8D0C5] text-[#FAFBF9] hover:border-slate-600'
                     }`}
                   >
                     {pick.year} R{pick.round} ({val} pts)
@@ -236,21 +247,21 @@ export const TradeView: React.FC<TradeViewProps> = ({
         </div>
 
         {/* RIGHT: TARGET TEAM ASSETS */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 shadow-[3px_3px_0_rgba(20,23,26,0.07)] space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-[#1C2127]">
             <div>
-              <span className="text-[10px] uppercase font-bold text-amber-400">TARGET ACQUISITION</span>
-              <h3 className="text-base font-extrabold text-white">{targetTeam.name}</h3>
+              <span className="text-[10px] uppercase font-bold text-[#B45309]">TARGET ACQUISITION</span>
+              <h3 className="text-base font-extrabold text-[#14171A]">{targetTeam.name}</h3>
             </div>
             <div className="text-right">
-              <div className="text-[10px] text-slate-400">Target Value</div>
-              <div className="text-base font-black text-amber-400">{evaluation.targetValue} PTS</div>
+              <div className="text-[10px] text-[#4E565E]">Target Value</div>
+              <div className="text-base font-black text-[#B45309]">{evaluation.targetValue} PTS</div>
             </div>
           </div>
 
           {/* Target Players List */}
           <div className="space-y-2">
-            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Players Wanted:</div>
+            <div className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">Players Wanted:</div>
             <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1 scrollbar-thin">
               {targetTeam.roster.map(p => {
                 const isSelected = targetOffers.some(o => o.type === 'player' && o.playerId === p.id);
@@ -261,18 +272,18 @@ export const TradeView: React.FC<TradeViewProps> = ({
                     onClick={() => handleToggleTargetPlayer(p.id)}
                     className={`p-2.5 rounded-lg border text-xs flex items-center justify-between cursor-pointer transition-all ${
                       isSelected
-                        ? 'bg-amber-950/60 border-amber-500 text-white shadow'
-                        : 'bg-slate-800/60 border-slate-700/60 text-slate-300 hover:border-slate-600'
+                        ? 'bg-[#B45309]/8 border-amber-500 text-[#14171A] shadow'
+                        : 'bg-[#F2F4F0] border-[#C8D0C5] text-[#14171A] hover:border-slate-600'
                     }`}
                   >
                     <div>
-                      <span className="font-black text-amber-400 mr-2">{p.position}</span>
-                      <strong className="text-white">{p.name}</strong>
-                      <span className="text-slate-400 ml-1.5 font-semibold">{p.overall} OVR • Age {p.age}</span>
+                      <span className="font-black text-[#B45309] mr-2">{p.position}</span>
+                      <strong className="text-[#14171A]">{p.name}</strong>
+                      <span className="text-[#4E565E] ml-1.5 font-semibold">{p.overall} OVR • Age {p.age}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-slate-400">{val} pts</span>
-                      {isSelected ? <Trash2 className="w-3.5 h-3.5 text-rose-400" /> : <Plus className="w-3.5 h-3.5 text-amber-400" />}
+                      <span className="text-[#4E565E]">{val} pts</span>
+                      {isSelected ? <Trash2 className="w-3.5 h-3.5 text-[#C81E35]" /> : <Plus className="w-3.5 h-3.5 text-[#B45309]" />}
                     </div>
                   </div>
                 );
@@ -281,8 +292,8 @@ export const TradeView: React.FC<TradeViewProps> = ({
           </div>
 
           {/* Target Draft Picks */}
-          <div className="space-y-2 pt-2 border-t border-slate-800">
-            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">Draft Picks Wanted:</div>
+          <div className="space-y-2 pt-2 border-t border-[#1C2127]">
+            <div className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">Draft Picks Wanted:</div>
             <div className="flex flex-wrap gap-2">
               {targetPicks.slice(0, 7).map(pick => {
                 const isSelected = targetOffers.some(o => o.type === 'pick' && o.pickId === pick.id);
@@ -294,7 +305,7 @@ export const TradeView: React.FC<TradeViewProps> = ({
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-all ${
                       isSelected
                         ? 'bg-amber-500 border-amber-400 text-slate-950 shadow'
-                        : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-600'
+                        : 'bg-[#F2F4F0] border-[#C8D0C5] text-[#14171A] hover:border-slate-600'
                     }`}
                   >
                     {pick.year} R{pick.round} ({val} pts)
@@ -308,11 +319,11 @@ export const TradeView: React.FC<TradeViewProps> = ({
       </div>
 
       {/* Trade Proposal Status & Action */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-5 shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="text-xs font-bold text-slate-400">Trade Negotiation Status:</div>
+          <div className="text-xs font-bold text-[#4E565E]">Trade Negotiation Status:</div>
           <div className={`text-sm font-extrabold mt-0.5 ${
-            evaluation.accepted ? 'text-emerald-400' : 'text-amber-400'
+            evaluation.accepted ? 'text-[#15803D]' : 'text-[#B45309]'
           }`}>
             {tradeStatusMessage || evaluation.feedback}
           </div>
@@ -321,10 +332,10 @@ export const TradeView: React.FC<TradeViewProps> = ({
         <button
           onClick={handleProposeTrade}
           disabled={userOffers.length === 0 || targetOffers.length === 0}
-          className={`font-black text-sm px-6 py-3.5 rounded-xl transition-all shadow-lg flex items-center gap-2 ${
+          className={`font-black text-sm px-6 py-3.5 rounded-[2px] transition-all shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex items-center gap-2 ${
             evaluation.accepted
-              ? 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer hover:scale-[1.02]'
-              : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+              ? 'bg-emerald-600 hover:bg-emerald-500 text-[#FAFBF9] cursor-pointer hover:scale-[1.02]'
+              : 'bg-[#F2F4F0] text-[#737D87] border border-[#C8D0C5] cursor-not-allowed'
           }`}
         >
           <Repeat className="w-4 h-4" />

@@ -2,16 +2,17 @@ import React from 'react';
 import { Team } from '../types/team';
 import { CoachProfile } from '../types/coach';
 import { Gameplan, ScoutingReport } from '../types/gameplan';
-import { 
-  Tv, 
-  ClipboardList, 
-  Play, 
-  ShieldCheck, 
-  Zap, 
-  ArrowRight, 
-  Users, 
-  AlertCircle,
-  Calendar
+import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
+import { TeamLogo, TeamWatermark } from './TeamLogo';
+import { PlayDiagramSvg } from './PlayDiagramSvg';
+import {
+  Tv,
+  ClipboardList,
+  Play,
+  ShieldCheck,
+  ArrowRight,
+  Calendar,
+  Lock,
 } from 'lucide-react';
 
 interface DashboardViewProps {
@@ -34,233 +35,324 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
 }) => {
   const isReady = gameplan.gameplanReadinessScore >= 75;
+  const offPb = MADDEN_OFFENSIVE_PLAYBOOKS.find(p => p.id === gameplan.offensivePlaybookId) || MADDEN_OFFENSIVE_PLAYBOOKS[0];
+  const defPb = MADDEN_DEFENSIVE_PLAYBOOKS.find(p => p.id === gameplan.defensivePlaybookId) || MADDEN_DEFENSIVE_PLAYBOOKS[0];
+  const offFocus = gameplan.weeklyOffensiveFocus || offPb.signaturePlays[0];
+  const defFocus = gameplan.weeklyDefensiveFocus || defPb.signaturePlays[0];
 
   return (
     <div className="space-y-6 pb-12">
-      
-      {/* Hero Matchup Card */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="flex flex-wrap items-center justify-between gap-6 relative z-10">
-          
-          {/* User Team */}
-          <div className="flex items-center gap-4">
-            <div 
-              className="w-16 h-16 rounded-2xl flex items-center justify-center font-black text-2xl text-white shadow-xl border border-white/20"
-              style={{ backgroundColor: userTeam.colors.primary }}
-            >
-              {userTeam.abbreviation}
-            </div>
-            <div>
-              <span className="text-xs font-black uppercase text-blue-400 tracking-wider">YOUR SQUAD</span>
-              <h2 className="text-2xl font-black text-white">{userTeam.name}</h2>
-              <div className="text-xs text-slate-400 mt-0.5">
-                Record: <strong className="text-white">{userTeam.record.wins}-{userTeam.record.losses}</strong> • Off: <strong className="text-emerald-400">{userTeam.offensiveRating}</strong> • Def: <strong className="text-blue-400">{userTeam.defensiveRating}</strong>
-              </div>
-            </div>
-          </div>
 
-          {/* VS & Week Badge */}
-          <div className="text-center bg-slate-800/80 border border-slate-700/80 px-6 py-3 rounded-2xl shadow-inner">
-            <span className="text-[11px] font-black uppercase tracking-widest text-amber-400">WEEK {currentWeek}</span>
-            <div className="text-2xl font-black text-white">VS</div>
-            <span className="text-[10px] text-slate-400">{opponentTeam.stadiumName}</span>
-          </div>
+      {/* Hero Matchup Dossier */}
+      <div className="draft-panel reg-corners relative overflow-hidden">
+        {/* Supersized Faded Franchise Watermark */}
+        <TeamWatermark
+          team={userTeam}
+          opacity={0.10}
+          className="absolute -right-8 -top-10 w-80 h-80"
+        />
 
-          {/* Opponent Team */}
-          <div className="flex items-center gap-4 text-right">
-            <div>
-              <span className="text-xs font-black uppercase text-slate-400 tracking-wider">OPPONENT</span>
-              <h2 className="text-2xl font-black text-white">{opponentTeam.name}</h2>
-              <div className="text-xs text-slate-400 mt-0.5">
-                Record: <strong className="text-white">{opponentTeam.record.wins}-{opponentTeam.record.losses}</strong> • Off: <strong className="text-amber-400">{opponentTeam.offensiveRating}</strong> • Def: <strong className="text-rose-400">{opponentTeam.defensiveRating}</strong>
-              </div>
-            </div>
-            <div 
-              className="w-16 h-16 rounded-2xl flex items-center justify-center font-black text-2xl text-white shadow-xl border border-white/20"
-              style={{ backgroundColor: opponentTeam.colors.primary }}
-            >
-              {opponentTeam.abbreviation}
-            </div>
+        {/* Top Technical Meta Strip */}
+        <div className="draft-band px-5 py-2 flex flex-wrap items-center justify-between gap-2 relative z-10">
+          <div className="font-tech text-[11px] font-bold uppercase tracking-wider text-[#14171A] flex items-center gap-2">
+            <span>WEEK {String(currentWeek).padStart(2, '0')} DOSSIER</span>
+            <span className="text-[#737D87]">//</span>
+            <span className="text-[#4E565E]">{opponentTeam.stadiumName}</span>
           </div>
-
+          <div className="flex items-center gap-2 font-tech text-[10px]">
+            <span className="px-2 py-0.5 bg-[#FAFBF9] border border-[#1C2127] font-bold uppercase">
+              DIFFICULTY: {coach.difficulty || 'MEDIUM'}
+            </span>
+            <span className="px-2 py-0.5 bg-[#1D4ED8]/10 border border-[#1D4ED8] text-[#1D4ED8] font-bold uppercase">
+              TIER {scoutingReport.scoutingTierUnlocked} FILM UNLOCKED
+            </span>
+          </div>
         </div>
 
-        {/* Quick Launch Buttons */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mt-6 pt-5 border-t border-slate-800/80">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => onNavigate('scouting')}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-4 py-2.5 rounded-xl border border-slate-700 transition-colors flex items-center gap-2"
-            >
-              <Tv className="w-4 h-4 text-blue-400" />
-              <span>Study Opponent Tape (Tier {scoutingReport.scoutingTierUnlocked})</span>
-            </button>
-
-            <button
-              onClick={() => onNavigate('gameplan')}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-4 py-2.5 rounded-xl border border-slate-700 transition-colors flex items-center gap-2"
-            >
-              <ClipboardList className="w-4 h-4 text-emerald-400" />
-              <span>Adjust Weekly Gameplan</span>
-            </button>
+        <div className="p-6 relative z-10 space-y-5">
+          {/* Monumental Nike-Futura Style Display Headline */}
+          <div>
+            <h2 className="font-display text-3xl sm:text-5xl font-bold text-[#14171A] leading-[1.02]">
+              {userTeam.abbreviation} WEEK {String(currentWeek).padStart(2, '0')} <span className="text-[#C81E35]">//</span> VS {opponentTeam.name}
+            </h2>
+            <p className="font-tech text-xs text-[#4E565E] mt-1.5 uppercase tracking-wide">
+              BASE OFFENSE: {offPb.playbookName} &nbsp;//&nbsp; FOCUS: {offFocus} &nbsp;//&nbsp; SHELL: {gameplan.defensivePrimaryCoverage}
+            </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => onNavigate('offseason')}
-              className="bg-indigo-600/90 hover:bg-indigo-600 text-white font-bold text-xs px-4 py-2.5 rounded-xl border border-indigo-500/50 transition-all flex items-center gap-2 shadow"
-            >
-              <Calendar className="w-4 h-4 text-indigo-300" />
-              <span>Off-Season Hub</span>
-            </button>
+          {/* Side-by-Side Franchise Comparison Strip */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center border-y border-[#C8D0C5] py-4">
+            {/* User Franchise */}
+            <div className="flex items-center gap-3.5">
+              <TeamLogo team={userTeam} size="xl" />
+              <div>
+                <div className="font-tech text-[10px] font-bold uppercase tracking-widest text-[#1D4ED8]">
+                  YOUR FRANCHISE
+                </div>
+                <div className="font-heading text-lg font-bold uppercase text-[#14171A] leading-tight">
+                  {userTeam.name}
+                </div>
+                <div className="font-tech text-xs text-[#4E565E] mt-1">
+                  REC <strong className="text-[#14171A]">{userTeam.record.wins}-{userTeam.record.losses}</strong> • OFF <strong className="text-[#15803D]">{userTeam.offensiveRating}</strong> • DEF <strong className="text-[#1D4ED8]">{userTeam.defensiveRating}</strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Center VS Stamp */}
+            <div className="flex flex-col items-center justify-center py-2 px-4 bg-[#F2F4F0] border border-[#1C2127] rounded-[2px]">
+              <span className="font-tech text-[10px] font-bold uppercase tracking-widest text-[#C81E35]">
+                MATCHUP READY
+              </span>
+              <span className="font-display text-3xl font-bold text-[#14171A] leading-none my-0.5">
+                {userTeam.abbreviation} VS {opponentTeam.abbreviation}
+              </span>
+              <span className="font-tech text-[10px] text-[#4E565E] uppercase">
+                READINESS {gameplan.gameplanReadinessScore}%
+              </span>
+            </div>
+
+            {/* Opponent Franchise */}
+            <div className="flex items-center md:justify-end gap-3.5 md:text-right">
+              <div>
+                <div className="font-tech text-[10px] font-bold uppercase tracking-widest text-[#C81E35]">
+                  WEEK {currentWeek} OPPONENT
+                </div>
+                <div className="font-heading text-lg font-bold uppercase text-[#14171A] leading-tight">
+                  {opponentTeam.name}
+                </div>
+                <div className="font-tech text-xs text-[#4E565E] mt-1">
+                  REC <strong className="text-[#14171A]">{opponentTeam.record.wins}-{opponentTeam.record.losses}</strong> • OFF <strong className="text-[#B45309]">{opponentTeam.offensiveRating}</strong> • DEF <strong className="text-[#C81E35]">{opponentTeam.defensiveRating}</strong>
+                </div>
+              </div>
+              <TeamLogo team={opponentTeam} size="xl" />
+            </div>
+          </div>
+
+          {/* Primary Command Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('scouting')}
+                className="bg-[#FAFBF9] hover:bg-[#E7EBE4] text-[#14171A] font-heading text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded-[2px] border-[1.5px] border-[#1C2127] transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <Tv className="w-4 h-4 text-[#1D4ED8]" />
+                <span>Study Film (Tier {scoutingReport.scoutingTierUnlocked})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('gameplan')}
+                className="bg-[#FAFBF9] hover:bg-[#E7EBE4] text-[#14171A] font-heading text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded-[2px] border-[1.5px] border-[#1C2127] transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <ClipboardList className="w-4 h-4 text-[#15803D]" />
+                <span>Open Gameplan Sheet</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('offseason')}
+                className="bg-[#FAFBF9] hover:bg-[#E7EBE4] text-[#14171A] font-heading text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded-[2px] border border-[#1C2127]/60 transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <Calendar className="w-4 h-4 text-[#4E565E]" />
+                <span>Off-Season Hub</span>
+              </button>
+            </div>
 
             <button
+              type="button"
               onClick={() => onNavigate('gameday')}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm px-6 py-2.5 rounded-xl transition-all shadow-lg flex items-center gap-2 hover:scale-[1.02]"
+              className="bg-[#14171A] hover:bg-[#C81E35] text-[#FAFBF9] font-display text-base font-bold tracking-wider px-6 py-2.5 rounded-[2px] transition-colors shadow-[3px_3px_0_rgba(200,30,53,0.45)] flex items-center gap-2 cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-white" />
-              <span>Enter Game Day Simulation</span>
+              <Play className="w-4 h-4 fill-current" />
+              <span>ENTER GAME DAY SIM</span>
             </button>
           </div>
         </div>
       </div>
 
+      {/* Playbook Focus Diagrams Strip */}
+      <div className="draft-panel overflow-hidden">
+        <div className="draft-band px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-heading text-sm font-bold uppercase text-[#14171A] flex items-center gap-2">
+            <Lock className="w-3.5 h-3.5 text-[#C81E35]" />
+            <span>Active Weekly Playbook Focus (Season-Locked Base Systems)</span>
+          </h3>
+          <span className="rubber-stamp text-[10px]">
+            BASE PLAYBOOK LOCKED — OFF-SEASON CHANGE ONLY
+          </span>
+        </div>
+        <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between font-tech text-[10px] uppercase text-[#4E565E]">
+              <span className="font-bold text-[#14171A]">OFFENSIVE FOCUS // {offPb.playbookName}</span>
+              <span className="text-[#1D4ED8] font-bold">{gameplan.personnelPackage.split(' ')[0]} PERS</span>
+            </div>
+            <PlayDiagramSvg
+              playName={offFocus}
+              side="offense"
+              personnelLabel={gameplan.offensiveStyle}
+              team={userTeam}
+              compact
+            />
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between font-tech text-[10px] uppercase text-[#4E565E]">
+              <span className="font-bold text-[#14171A]">DEFENSIVE FOCUS // {defPb.playbookName}</span>
+              <span className="text-[#C81E35] font-bold">{gameplan.defensivePrimaryCoverage}</span>
+            </div>
+            <PlayDiagramSvg
+              playName={defFocus}
+              side="defense"
+              personnelLabel={gameplan.defensiveBlitzRate}
+              team={userTeam}
+              compact
+            />
+          </div>
+        </div>
+      </div>
+
       {/* 3-Column Tactical Brief */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        
-        {/* Opponent Intel Summary */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Tv className="w-4 h-4 text-blue-400" />
-              <span>Opponent Scouting Brief</span>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+
+        {/* 01 Opponent Scouting Brief */}
+        <div className="draft-panel flex flex-col">
+          <div className="draft-band px-4 py-2.5 flex items-center justify-between">
+            <h3 className="font-heading text-xs font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+              <Tv className="w-3.5 h-3.5 text-[#1D4ED8]" />
+              <span>01 // Opponent Film Brief</span>
             </h3>
-            <span className="text-[10px] font-black text-blue-400 bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800">
-              Tier {scoutingReport.scoutingTierUnlocked} Film
+            <span className="font-tech text-[10px] font-bold text-[#1D4ED8] bg-[#1D4ED8]/10 px-1.5 py-0.5 border border-[#1D4ED8]/40 rounded-[2px]">
+              TIER {scoutingReport.scoutingTierUnlocked}
             </span>
           </div>
 
-          <div className="space-y-2 text-xs">
-            <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-              <span className="text-slate-400">Offensive Scheme:</span>
-              <div className="font-extrabold text-white mt-0.5">{scoutingReport.baseOffensivePhilosophy}</div>
+          <div className="p-4 space-y-2.5 flex-1">
+            <div className="draft-subpanel p-2.5">
+              <div className="font-tech text-[10px] uppercase text-[#4E565E]">Offensive Philosophy</div>
+              <div className="font-heading text-sm font-bold text-[#14171A] mt-0.5">{scoutingReport.baseOffensivePhilosophy}</div>
             </div>
 
-            <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-              <span className="text-slate-400">Run / Pass Habit:</span>
-              <div className="font-extrabold text-white mt-0.5">
-                {scoutingReport.overallRunPassSplit.run}% Run / {scoutingReport.overallRunPassSplit.pass}% Pass
+            <div className="draft-subpanel p-2.5">
+              <div className="font-tech text-[10px] uppercase text-[#4E565E]">Run / Pass Tendency</div>
+              <div className="font-tech text-xs font-bold text-[#14171A] mt-0.5">
+                {scoutingReport.overallRunPassSplit.run}% RUN / {scoutingReport.overallRunPassSplit.pass}% PASS
               </div>
             </div>
 
-            <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-              <span className="text-slate-400">Vulnerabilities Detected:</span>
-              <div className="font-extrabold text-emerald-400 mt-0.5">
-                {scoutingReport.weaknesses.length} Major Schematic Flaws
+            <div className="draft-subpanel p-2.5">
+              <div className="font-tech text-[10px] uppercase text-[#4E565E]">Schematic Flaws Identified</div>
+              <div className="font-tech text-xs font-bold text-[#15803D] mt-0.5">
+                {scoutingReport.weaknesses.length} EXPLOITABLE VULNERABILITIES
               </div>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={() => onNavigate('scouting')}
-            className="w-full text-xs text-blue-400 hover:text-blue-300 font-bold flex items-center justify-center gap-1 pt-1"
+            className="border-t border-[#C8D0C5] py-2.5 px-4 font-heading text-xs font-bold uppercase tracking-wider text-[#1D4ED8] hover:bg-[#E7EBE4] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <span>Open Full Film Room</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Gameplan Readiness Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-              <ClipboardList className="w-4 h-4 text-emerald-400" />
-              <span>Gameplan Readiness</span>
+        {/* 02 Gameplan Readiness */}
+        <div className="draft-panel flex flex-col">
+          <div className="draft-band px-4 py-2.5 flex items-center justify-between">
+            <h3 className="font-heading text-xs font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+              <ClipboardList className="w-3.5 h-3.5 text-[#15803D]" />
+              <span>02 // Gameplan Readiness</span>
             </h3>
-            <span className={`text-[10px] font-black px-2 py-0.5 rounded ${
-              isReady ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-amber-500/20 text-amber-400 border border-amber-500/40'
+            <span className={`font-tech text-[10px] font-bold px-1.5 py-0.5 border rounded-[2px] ${
+              isReady
+                ? 'bg-[#15803D]/10 text-[#15803D] border-[#15803D]/40'
+                : 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/40'
             }`}>
               {gameplan.gameplanReadinessScore}%
             </span>
           </div>
 
-          <div className="space-y-2 text-xs">
-            <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-              <span className="text-slate-400">Installed Counter Plays:</span>
-              <div className="font-extrabold text-white mt-0.5">
-                {gameplan.installedPlays.length} Plays Installed
+          <div className="p-4 space-y-2.5 flex-1">
+            <div className="draft-subpanel p-2.5">
+              <div className="font-tech text-[10px] uppercase text-[#4E565E]">Specialty Wrinkles Installed</div>
+              <div className="font-tech text-xs font-bold text-[#14171A] mt-0.5">
+                {gameplan.installedPlays.length} / {gameplan.maxInstallSlots} WEEKLY SLOTS USED
               </div>
             </div>
 
-            <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-              <span className="text-slate-400">Touch Calibration:</span>
-              <div className="font-extrabold text-white mt-0.5">
-                Touch Targets & Shares Active
+            <div className="draft-subpanel p-2.5">
+              <div className="font-tech text-[10px] uppercase text-[#4E565E]">Personnel & Tempo</div>
+              <div className="font-tech text-xs font-bold text-[#14171A] mt-0.5">
+                {gameplan.personnelPackage.split(' ')[0]} PERS • {gameplan.tempo.split(' ')[0].toUpperCase()}
               </div>
             </div>
 
-            <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-              <span className="text-slate-400">Tactical Directives:</span>
-              <div className="font-extrabold text-white mt-0.5">
-                {gameplan.offensiveStyle} • {gameplan.defensivePrimaryCoverage}
+            <div className="draft-subpanel p-2.5">
+              <div className="font-tech text-[10px] uppercase text-[#4E565E]">Primary Directives</div>
+              <div className="font-tech text-xs font-bold text-[#14171A] mt-0.5">
+                {gameplan.offensiveStyle.toUpperCase()} • {gameplan.defensivePrimaryCoverage.toUpperCase()}
               </div>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={() => onNavigate('gameplan')}
-            className="w-full text-xs text-emerald-400 hover:text-emerald-300 font-bold flex items-center justify-center gap-1 pt-1"
+            className="border-t border-[#C8D0C5] py-2.5 px-4 font-heading text-xs font-bold uppercase tracking-wider text-[#15803D] hover:bg-[#E7EBE4] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <span>Review Gameplan Settings</span>
+            <span>Edit Weekly Gameplan</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Coach Status & XP Card */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-amber-400" />
-              <span>Coach Progression</span>
+        {/* 03 Coach Progression */}
+        <div className="draft-panel flex flex-col">
+          <div className="draft-band px-4 py-2.5 flex items-center justify-between">
+            <h3 className="font-heading text-xs font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#C81E35]" />
+              <span>03 // Coach Dossier</span>
             </h3>
-            <span className="text-[10px] font-black text-amber-400 bg-amber-950/60 px-2 py-0.5 rounded border border-amber-800">
-              {coach.skillRating} OVR
+            <span className="font-tech text-[10px] font-bold text-[#14171A] bg-[#FAFBF9] px-1.5 py-0.5 border border-[#1C2127] rounded-[2px]">
+              RTG {coach.skillRating}
             </span>
           </div>
 
-          <div className="space-y-2 text-xs">
-            <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-              <span className="text-slate-400">Career Record:</span>
-              <div className="font-extrabold text-white mt-0.5">
-                {coach.stats.wins} Wins - {coach.stats.losses} Losses
+          <div className="p-4 space-y-2.5 flex-1">
+            <div className="draft-subpanel p-2.5">
+              <div className="font-tech text-[10px] uppercase text-[#4E565E]">Career Record</div>
+              <div className="font-tech text-xs font-bold text-[#14171A] mt-0.5">
+                {coach.stats.wins}W – {coach.stats.losses}L ({coach.archetype.toUpperCase()})
               </div>
             </div>
 
-            <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
-              <span className="text-slate-400">Coaching Level:</span>
-              <div className="font-extrabold text-white mt-0.5">
-                Level {coach.level} ({coach.xp} / {coach.xpToNextLevel} XP)
+            <div className="draft-subpanel p-2.5">
+              <div className="font-tech text-[10px] uppercase text-[#4E565E]">Coaching Level & XP</div>
+              <div className="font-tech text-xs font-bold text-[#14171A] mt-0.5">
+                LEVEL {coach.level} ({coach.xp} / {coach.xpToNextLevel} XP)
               </div>
             </div>
 
-            <div className="bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60 flex items-center justify-between">
+            <div className="draft-subpanel p-2.5 flex items-center justify-between">
               <div>
-                <span className="text-slate-400">Unspent Skill Points:</span>
-                <div className="font-black text-amber-400 text-sm mt-0.5">
-                  {coach.skillPoints} Points Available
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Unspent Skill Points</div>
+                <div className="font-tech text-sm font-bold text-[#C81E35] mt-0.5">
+                  {coach.skillPoints} PTS AVAILABLE
                 </div>
               </div>
               {coach.skillPoints > 0 && (
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping" />
+                <span className="font-tech text-[10px] font-bold px-2 py-0.5 bg-[#C81E35] text-[#FAFBF9] rounded-[2px]">
+                  UPGRADE
+                </span>
               )}
             </div>
           </div>
 
           <button
+            type="button"
             onClick={() => onNavigate('coachTree')}
-            className="w-full text-xs text-amber-400 hover:text-amber-300 font-bold flex items-center justify-center gap-1 pt-1"
+            className="border-t border-[#C8D0C5] py-2.5 px-4 font-heading text-xs font-bold uppercase tracking-wider text-[#C81E35] hover:bg-[#E7EBE4] transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <span>Open Coach Skill Tree</span>
             <ArrowRight className="w-3.5 h-3.5" />

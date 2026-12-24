@@ -12,6 +12,7 @@ import {
   DEFAULT_SUB_STRATEGY_RULES 
 } from '../data/maddenPlaybooks';
 import { PersonnelPackage, TempoStrategy } from '../types/strategy';
+import { TeamLogo, TeamWatermark } from './TeamLogo';
 import confetti from 'canvas-confetti';
 import { 
   Calendar, 
@@ -318,32 +319,40 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
     <div className="space-y-6 pb-16">
       
       {/* Offseason Hub Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-indigo-950/40 to-slate-900 border border-indigo-900/60 rounded-3xl p-6 shadow-2xl relative overflow-hidden">
+      <div className="draft-panel reg-corners p-6 relative overflow-hidden">
+        <TeamWatermark
+          team={userTeam}
+          opacity={0.055}
+          className="absolute -right-8 -top-8 w-72 h-72"
+        />
         <div className="flex flex-wrap items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-400 mb-1">
-              <Calendar className="w-4 h-4" />
-              <span>NFL Official Off-Season League Hub</span>
-              <span>•</span>
-              <span>Season {currentSeasonYear} Offseason</span>
+          <div className="flex items-center gap-4">
+            <TeamLogo team={userTeam} size="xl" />
+            <div>
+              <div className="flex items-center gap-2 font-tech text-[10px] font-bold uppercase tracking-widest text-[#1D4ED8] mb-1">
+                <Calendar className="w-3.5 h-3.5" />
+                <span>NFL OFF-SEASON LEAGUE HUB</span>
+                <span>//</span>
+                <span>SEASON {currentSeasonYear} OFFSEASON</span>
+              </div>
+              <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#14171A] leading-none">
+                {userTeam.name} FRONT OFFICE COMMAND
+              </h2>
+              <p className="text-xs text-[#4E565E] mt-1.5 max-w-2xl leading-relaxed">
+                Re-sign franchise pillars, bid on free agents who fit your roster traits, draft rookie upside, trim to 53, hire coordinators, and install your new base playbook for next season.
+              </p>
             </div>
-            <h2 className="text-3xl font-black text-white flex items-center gap-3">
-              <span>{userTeam.name} Front Office Command</span>
-            </h2>
-            <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-              Re-sign franchise pillars, bid on free agents who fit your roster traits, draft rookie upside, trim to 53, hire coordinators, and install your new Madden playbook and matchup strategy for next season.
-            </p>
           </div>
 
-          <div className="flex items-center gap-4">
-            <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl px-5 py-3 text-center">
-              <div className="text-[10px] uppercase font-bold text-slate-400">Available Cap</div>
-              <div className="text-xl font-black text-emerald-400">${availableCap.toFixed(1)}M</div>
+          <div className="flex items-center gap-3">
+            <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] px-4 py-2.5 text-center">
+              <div className="font-tech text-[10px] uppercase font-bold text-[#4E565E]">Available Cap</div>
+              <div className="font-display text-2xl font-bold text-[#15803D] leading-none mt-0.5">${availableCap.toFixed(1)}M</div>
             </div>
 
-            <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl px-5 py-3 text-center">
-              <div className="text-[10px] uppercase font-bold text-slate-400">Roster Count</div>
-              <div className={`text-xl font-black ${roster.length <= 53 ? 'text-emerald-400' : 'text-amber-400'}`}>
+            <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] px-4 py-2.5 text-center">
+              <div className="font-tech text-[10px] uppercase font-bold text-[#4E565E]">Roster Count</div>
+              <div className={`text-xl font-black ${roster.length <= 53 ? 'text-[#15803D]' : 'text-[#B45309]'}`}>
                 {roster.length} / 53
               </div>
             </div>
@@ -358,14 +367,14 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
               <button
                 key={st.id}
                 onClick={() => setCurrentStage(st.id)}
-                className={`p-3 rounded-2xl border text-left transition-all ${
+                className={`p-3 rounded-[2px] border text-left transition-all ${
                   isCurrent
-                    ? 'bg-blue-600 border-blue-400 text-white shadow-lg scale-[1.02]'
-                    : 'bg-slate-800/60 border-slate-700/70 text-slate-400 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-blue-600 border-blue-400 text-[#FAFBF9] shadow-[3px_3px_0_rgba(20,23,26,0.07)] scale-[1.02]'
+                    : 'bg-[#F2F4F0] border-[#C8D0C5] text-[#4E565E] hover:bg-[#F2F4F0] hover:text-[#FAFBF9]'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] font-black text-white/50">{st.num}</span>
+                  <span className="text-[10px] font-black text-[#14171A]/50">{st.num}</span>
                   {st.icon}
                 </div>
                 <div className="text-xs font-black truncate">{st.label}</div>
@@ -378,27 +387,27 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
       {/* STAGE 1: IN-HOUSE RE-SIGNINGS */}
       {currentStage === 'resign' && (
         <div className="space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-5 shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                <FileSignature className="w-5 h-5 text-blue-400" />
+              <h3 className="text-base font-extrabold text-[#14171A] flex items-center gap-2">
+                <FileSignature className="w-5 h-5 text-[#1D4ED8]" />
                 <span>Expiring Contract Negotiations ({expiringPlayers.length} Players)</span>
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#4E565E] mt-0.5">
                 Lock down your core starters before they hit the open market. Use the Franchise Tag if negotiations stall.
               </p>
             </div>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
+          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] overflow-hidden shadow-[3px_3px_0_rgba(20,23,26,0.07)]">
             {expiringPlayers.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 text-xs">
+              <div className="p-8 text-center text-[#4E565E] text-xs">
                 No players with expiring contracts! All key players are signed through next year.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-950 text-slate-400 font-bold uppercase tracking-wider text-[11px] border-b border-slate-800">
+                  <thead className="bg-[#E7EBE4] text-[#4E565E] font-bold uppercase tracking-wider text-[11px] border-b border-[#1C2127]">
                     <tr>
                       <th className="py-3 px-4">Player</th>
                       <th className="py-3 px-4">Pos</th>
@@ -409,24 +418,24 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
                       <th className="py-3 px-4 text-right">Negotiation Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60">
+                  <tbody className="divide-y divide-[#C8D0C5]">
                     {expiringPlayers.map(p => {
                       const askSalary = Math.round((p.overall >= 90 ? p.overall * 0.32 : p.overall * 0.16) * 10) / 10;
                       return (
-                        <tr key={p.id} className="hover:bg-slate-800/40 transition-colors">
-                          <td className="py-3.5 px-4 font-bold text-white">
+                        <tr key={p.id} className="hover:bg-[#F2F4F0] transition-colors">
+                          <td className="py-3.5 px-4 font-bold text-[#14171A]">
                             {p.name}
-                            <div className="text-[10px] text-slate-400">{p.college}</div>
+                            <div className="text-[10px] text-[#4E565E]">{p.college}</div>
                           </td>
-                          <td className="py-3.5 px-4 font-black text-blue-400">{p.position}</td>
-                          <td className="py-3.5 px-4 text-slate-300">{p.age}</td>
-                          <td className="py-3.5 px-4 text-center font-black text-amber-400 text-sm">{p.overall}</td>
-                          <td className="py-3.5 px-4 text-slate-300">${p.contract.salaryPerYear.toFixed(1)}M</td>
-                          <td className="py-3.5 px-4 font-bold text-emerald-400">${askSalary}M / yr</td>
+                          <td className="py-3.5 px-4 font-black text-[#1D4ED8]">{p.position}</td>
+                          <td className="py-3.5 px-4 text-[#14171A]">{p.age}</td>
+                          <td className="py-3.5 px-4 text-center font-black text-[#B45309] text-sm">{p.overall}</td>
+                          <td className="py-3.5 px-4 text-[#14171A]">${p.contract.salaryPerYear.toFixed(1)}M</td>
+                          <td className="py-3.5 px-4 font-bold text-[#15803D]">${askSalary}M / yr</td>
                           <td className="py-3.5 px-4 text-right space-x-2">
                             <button
                               onClick={() => handleResignPlayer(p, 3, askSalary)}
-                              className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded-lg text-xs transition-colors shadow"
+                              className="bg-emerald-600 hover:bg-emerald-500 text-[#FAFBF9] font-bold px-3 py-1.5 rounded-lg text-xs transition-colors shadow"
                             >
                               Sign 3 Yrs (${(askSalary * 3).toFixed(1)}M)
                             </button>
@@ -450,7 +459,7 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
             <div className="flex justify-end pt-3">
               <button
                 onClick={() => setCurrentStage('freeAgency')}
-                className="bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs px-5 py-2.5 rounded-xl transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
+                className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] font-extrabold text-xs px-5 py-2.5 rounded-[2px] transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
               >
                 <span>Next: Open Free Agency</span>
                 <ArrowRight className="w-4 h-4" />
@@ -463,17 +472,17 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
       {/* STAGE 2: FREE AGENCY OPEN MARKET */}
       {currentStage === 'freeAgency' && (
         <div className="space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-5 shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                <DollarSign className="w-5 h-5 text-emerald-400" />
+              <h3 className="text-base font-extrabold text-[#14171A] flex items-center gap-2">
+                <DollarSign className="w-5 h-5 text-[#15803D]" />
                 <span>NFL Free Agency Open Market</span>
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#4E565E] mt-0.5">
                 Target premier veteran free agents to fill team needs and upgrade athletic versatility (including high-end pass-catching tight ends).
               </p>
             </div>
-            <div className="text-xs font-bold text-emerald-400 bg-emerald-950/50 border border-emerald-800 px-3 py-1.5 rounded-xl">
+            <div className="text-xs font-bold text-[#15803D] bg-[#15803D]/8 border border-[#15803D]/50 px-3 py-1.5 rounded-[2px]">
               Available Cap: ${availableCap.toFixed(1)}M
             </div>
           </div>
@@ -484,10 +493,10 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
               <button
                 key={pos}
                 onClick={() => setFaPositionFilter(pos)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-[2px] text-xs font-black transition-all cursor-pointer ${
                   faPositionFilter === pos
-                    ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                    : 'bg-slate-900 border border-slate-800 text-slate-400 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-blue-600 text-[#FAFBF9] shadow-md shadow-blue-600/30'
+                    : 'bg-[#FAFBF9] border border-[#1C2127] text-[#4E565E] hover:bg-[#F2F4F0] hover:text-[#FAFBF9]'
                 }`}
               >
                 {pos === 'TE' ? 'Tight Ends (TE)' : pos === 'DEF' ? 'Defense (DEF)' : pos === 'OL' ? 'Offensive Line (OL)' : pos}
@@ -497,18 +506,18 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {filteredFreeAgents.map(fa => (
-              <div key={fa.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-lg hover:border-slate-700 transition-all">
+              <div key={fa.id} className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 space-y-3 shadow-[3px_3px_0_rgba(20,23,26,0.07)] hover:border-[#C8D0C5] transition-all">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-lg bg-blue-950 border border-blue-800 flex items-center justify-center font-black text-xs text-blue-400">
+                    <span className="w-8 h-8 rounded-lg bg-[#1D4ED8]/10 border border-[#1D4ED8]/50 flex items-center justify-center font-black text-xs text-[#1D4ED8]">
                       {fa.position}
                     </span>
                     <div>
-                      <h4 className="font-extrabold text-sm text-white">{fa.name}</h4>
-                      <div className="text-[10px] text-slate-400">
+                      <h4 className="font-extrabold text-sm text-[#14171A]">{fa.name}</h4>
+                      <div className="text-[10px] text-[#4E565E]">
                         {formatHeight(fa.heightInches)}, {fa.weightLbs} lbs • Age {fa.age} • {fa.college}
                       </div>
-                      <div className="text-[10px] text-sky-300 font-semibold mt-0.5">
+                      <div className="text-[10px] text-[#1D4ED8] font-semibold mt-0.5">
                         {fa.attributes.speed} SPD • {fa.attributes.strength} STR • {fa.attributes.agility} AGI
                         {['WR', 'TE'].includes(fa.position) ? ` • ${fa.attributes.routeRunning} RTE / ${fa.attributes.catching} CTH` : ''}
                         {fa.position === 'RB' ? ` • ${fa.attributes.breakTackle} BTK` : ''}
@@ -520,32 +529,32 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
                     </div>
                   </div>
                   <span className={`text-sm font-black px-2.5 py-0.5 rounded ${
-                    fa.overall >= 88 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' :
-                    fa.overall >= 82 ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' :
-                    'bg-slate-800 text-slate-300'
+                    fa.overall >= 88 ? 'bg-amber-500/20 text-[#B45309] border border-amber-500/40' :
+                    fa.overall >= 82 ? 'bg-emerald-500/20 text-[#15803D] border border-emerald-500/40' :
+                    'bg-[#F2F4F0] text-[#14171A]'
                   }`}>
                     {fa.overall} OVR
                   </span>
                 </div>
 
-                <div className="bg-slate-800/60 p-2.5 rounded-xl border border-slate-700/60 flex items-center justify-between text-xs">
+                <div className="bg-[#F2F4F0] p-2.5 rounded-[2px] border border-[#C8D0C5] flex items-center justify-between text-xs">
                   <div>
-                    <span className="text-[10px] text-slate-400 block">Demanded Salary:</span>
-                    <strong className="text-emerald-400 font-extrabold">${fa.contract.salaryPerYear.toFixed(1)}M / yr</strong>
+                    <span className="text-[10px] text-[#4E565E] block">Demanded Salary:</span>
+                    <strong className="text-[#15803D] font-extrabold">${fa.contract.salaryPerYear.toFixed(1)}M / yr</strong>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] text-slate-400 block">Contract Length:</span>
-                    <strong className="text-slate-200 font-bold">{fa.contract.yearsRemaining} Years</strong>
+                    <span className="text-[10px] text-[#4E565E] block">Contract Length:</span>
+                    <strong className="text-[#14171A] font-bold">{fa.contract.yearsRemaining} Years</strong>
                   </div>
                 </div>
 
                 <button
                   onClick={() => handleSignFreeAgent(fa)}
                   disabled={availableCap < fa.contract.salaryPerYear}
-                  className={`w-full font-black text-xs py-2.5 rounded-xl transition-all shadow flex items-center justify-center gap-1.5 ${
+                  className={`w-full font-black text-xs py-2.5 rounded-[2px] transition-all shadow flex items-center justify-center gap-1.5 ${
                     availableCap >= fa.contract.salaryPerYear
-                      ? 'bg-blue-600 hover:bg-blue-500 text-white cursor-pointer hover:scale-[1.02]'
-                      : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                      ? 'bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] cursor-pointer hover:scale-[1.02]'
+                      : 'bg-[#F2F4F0] text-[#737D87] border border-[#C8D0C5] cursor-not-allowed'
                   }`}
                 >
                   <Plus className="w-4 h-4" />
@@ -556,16 +565,16 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
           </div>
 
           {/* Stage 2 Navigation */}
-          <div className="flex justify-between items-center pt-3 border-t border-slate-800/80">
+          <div className="flex justify-between items-center pt-3 border-t border-[#1C2127]/35">
             <button
               onClick={() => setCurrentStage('resign')}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+              className="bg-[#F2F4F0] hover:bg-[#E7EBE4] text-[#14171A] font-bold text-xs px-4 py-2.5 rounded-[2px] transition-colors cursor-pointer"
             >
               ← Back: Re-Signings
             </button>
             <button
               onClick={() => setCurrentStage('draft')}
-              className="bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs px-5 py-2.5 rounded-xl transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
+              className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] font-extrabold text-xs px-5 py-2.5 rounded-[2px] transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
             >
               <span>Next: Rookie Draft</span>
               <ArrowRight className="w-4 h-4" />
@@ -577,46 +586,46 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
       {/* STAGE 3: THE NFL ROOKIE DRAFT */}
       {currentStage === 'draft' && (
         <div className="space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-5 shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                <GraduationCap className="w-5 h-5 text-amber-400" />
+              <h3 className="text-base font-extrabold text-[#14171A] flex items-center gap-2">
+                <GraduationCap className="w-5 h-5 text-[#B45309]" />
                 <span>The NFL Rookie Draft (7 Rounds)</span>
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#4E565E] mt-0.5">
                 Draft young college talent to inject athletic upside and cost-controlled contracts into your roster.
               </p>
             </div>
-            <div className="text-xs font-bold text-amber-400 bg-amber-950/50 border border-amber-800 px-3 py-1.5 rounded-xl">
+            <div className="text-xs font-bold text-[#B45309] bg-[#B45309]/8 border border-[#B45309]/50 px-3 py-1.5 rounded-[2px]">
               {draftedPlayers.length} Rookies Drafted
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {prospectsPool.slice(0, 15).map(prospect => (
-              <div key={prospect.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3 shadow-lg">
+              <div key={prospect.id} className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 space-y-3 shadow-[3px_3px_0_rgba(20,23,26,0.07)]">
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] font-black text-blue-400 uppercase">{prospect.position} • {prospect.projectedPickRange}</span>
-                    <h4 className="font-extrabold text-sm text-white">{prospect.name}</h4>
-                    <div className="text-[10px] text-slate-400">{prospect.college} • {prospect.height}, {prospect.weight} lbs</div>
+                    <span className="text-[10px] font-black text-[#1D4ED8] uppercase">{prospect.position} • {prospect.projectedPickRange}</span>
+                    <h4 className="font-extrabold text-sm text-[#14171A]">{prospect.name}</h4>
+                    <div className="text-[10px] text-[#4E565E]">{prospect.college} • {prospect.height}, {prospect.weight} lbs</div>
                   </div>
                   <div className="text-right">
-                    <span className="text-sm font-black text-amber-400 bg-amber-950/60 px-2 py-0.5 rounded border border-amber-800">
+                    <span className="text-sm font-black text-[#B45309] bg-[#B45309]/8 px-2 py-0.5 rounded border border-[#B45309]/50">
                       {prospect.combine.fortyYardDash}s
                     </span>
-                    <div className="text-[10px] text-slate-500 mt-0.5">{prospect.combine.benchPressReps} reps</div>
+                    <div className="text-[10px] text-[#737D87] mt-0.5">{prospect.combine.benchPressReps} reps</div>
                   </div>
                 </div>
 
-                <div className="bg-slate-800/60 p-2.5 rounded-xl border border-slate-700/60 text-xs flex items-center justify-between">
-                  <span className="text-slate-400">Scouted Grade: <strong className="text-white">{prospect.scoutedOverallGrade}</strong></span>
-                  <span className="text-slate-400">Potential: <strong className="text-amber-400">{prospect.potential} POT</strong></span>
+                <div className="bg-[#F2F4F0] p-2.5 rounded-[2px] border border-[#C8D0C5] text-xs flex items-center justify-between">
+                  <span className="text-[#4E565E]">Scouted Grade: <strong className="text-[#14171A]">{prospect.scoutedOverallGrade}</strong></span>
+                  <span className="text-[#4E565E]">Potential: <strong className="text-[#B45309]">{prospect.potential} POT</strong></span>
                 </div>
 
                 <button
                   onClick={() => handleDraftProspect(prospect)}
-                  className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs py-2.5 rounded-xl transition-all shadow flex items-center justify-center gap-1.5 hover:scale-[1.02]"
+                  className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs py-2.5 rounded-[2px] transition-all shadow flex items-center justify-center gap-1.5 hover:scale-[1.02]"
                 >
                   <Award className="w-4 h-4" />
                   <span>Draft Prospect</span>
@@ -626,16 +635,16 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
           </div>
 
           {/* Stage 3 Navigation */}
-          <div className="flex justify-between items-center pt-3 border-t border-slate-800/80">
+          <div className="flex justify-between items-center pt-3 border-t border-[#1C2127]/35">
             <button
               onClick={() => setCurrentStage('freeAgency')}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+              className="bg-[#F2F4F0] hover:bg-[#E7EBE4] text-[#14171A] font-bold text-xs px-4 py-2.5 rounded-[2px] transition-colors cursor-pointer"
             >
               ← Back: Free Agency
             </button>
             <button
               onClick={() => setCurrentStage('cutdown')}
-              className="bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs px-5 py-2.5 rounded-xl transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
+              className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] font-extrabold text-xs px-5 py-2.5 rounded-[2px] transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
             >
               <span>Next: Roster Cutdowns (53)</span>
               <ArrowRight className="w-4 h-4" />
@@ -647,29 +656,29 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
       {/* STAGE 4: ROSTER CUTDOWNS TO 53 */}
       {currentStage === 'cutdown' && (
         <div className="space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-5 shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                <Scissors className="w-5 h-5 text-rose-400" />
+              <h3 className="text-base font-extrabold text-[#14171A] flex items-center gap-2">
+                <Scissors className="w-5 h-5 text-[#C81E35]" />
                 <span>Preseason Cutdowns (Mandatory 53-Man Active Roster)</span>
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#4E565E] mt-0.5">
                 Trim your training camp roster down to the official regular season limit of 53 players.
               </p>
             </div>
-            <div className={`text-xs font-black px-3.5 py-1.5 rounded-xl border ${
+            <div className={`text-xs font-black px-3.5 py-1.5 rounded-[2px] border ${
               roster.length <= 53 
-                ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40' 
-                : 'bg-rose-500/20 text-rose-400 border-rose-500/40 animate-pulse'
+                ? 'bg-emerald-500/20 text-[#15803D] border-emerald-500/40' 
+                : 'bg-rose-500/20 text-[#C81E35] border-rose-500/40 animate-pulse'
             }`}>
               Roster Size: {roster.length} / 53 ({roster.length > 53 ? `Cut ${roster.length - 53} more` : 'Compliant'})
             </div>
           </div>
 
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
+          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] overflow-hidden shadow-[3px_3px_0_rgba(20,23,26,0.07)]">
             <div className="overflow-x-auto max-h-[500px] scrollbar-thin">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-950 text-slate-400 font-bold uppercase tracking-wider text-[11px] border-b border-slate-800 sticky top-0 z-10">
+                <thead className="bg-[#E7EBE4] text-[#4E565E] font-bold uppercase tracking-wider text-[11px] border-b border-[#1C2127] sticky top-0 z-10">
                   <tr>
                     <th className="py-3 px-4">Player</th>
                     <th className="py-3 px-4">Pos</th>
@@ -679,21 +688,21 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
                     <th className="py-3 px-4 text-right">Cutdown Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-[#C8D0C5]">
                   {roster.sort((a, b) => a.overall - b.overall).map(p => (
-                    <tr key={p.id} className="hover:bg-slate-800/40 transition-colors">
-                      <td className="py-3 px-4 font-bold text-white">
+                    <tr key={p.id} className="hover:bg-[#F2F4F0] transition-colors">
+                      <td className="py-3 px-4 font-bold text-[#14171A]">
                         {p.name}
-                        <div className="text-[10px] text-slate-400">{p.college}</div>
+                        <div className="text-[10px] text-[#4E565E]">{p.college}</div>
                       </td>
-                      <td className="py-3 px-4 font-black text-blue-400">{p.position}</td>
-                      <td className="py-3 px-4 text-slate-300">{p.age}</td>
-                      <td className="py-3 px-4 text-center font-black text-amber-400">{p.overall}</td>
-                      <td className="py-3 px-4 text-slate-300">${p.contract.salaryPerYear.toFixed(1)}M</td>
+                      <td className="py-3 px-4 font-black text-[#1D4ED8]">{p.position}</td>
+                      <td className="py-3 px-4 text-[#14171A]">{p.age}</td>
+                      <td className="py-3 px-4 text-center font-black text-[#B45309]">{p.overall}</td>
+                      <td className="py-3 px-4 text-[#14171A]">${p.contract.salaryPerYear.toFixed(1)}M</td>
                       <td className="py-3 px-4 text-right">
                         <button
                           onClick={() => handleCutPlayer(p.id)}
-                          className="bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
+                          className="bg-[#C81E35]/8 hover:bg-rose-900 text-[#C81E35] border border-[#C81E35]/50 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
                         >
                           Cut Player
                         </button>
@@ -705,16 +714,16 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
             </div>
 
             {/* Stage 4 Navigation */}
-            <div className="flex justify-between items-center p-4 bg-slate-950 border-t border-slate-800">
+            <div className="flex justify-between items-center p-4 bg-[#E7EBE4] border-t border-[#1C2127]">
               <button
                 onClick={() => setCurrentStage('draft')}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+                className="bg-[#F2F4F0] hover:bg-[#E7EBE4] text-[#14171A] font-bold text-xs px-4 py-2.5 rounded-[2px] transition-colors cursor-pointer"
               >
                 ← Back: Rookie Draft
               </button>
               <button
                 onClick={() => setCurrentStage('staff')}
-                className="bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs px-5 py-2.5 rounded-xl transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
+                className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] font-extrabold text-xs px-5 py-2.5 rounded-[2px] transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
               >
                 <span>Next: Round Out Staff</span>
                 <ArrowRight className="w-4 h-4" />
@@ -727,13 +736,13 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
       {/* STAGE 5: COACHING STAFF ROUND-OUT */}
       {currentStage === 'staff' && (
         <div className="space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-5 shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                <Briefcase className="w-5 h-5 text-indigo-400" />
+              <h3 className="text-base font-extrabold text-[#14171A] flex items-center gap-2">
+                <Briefcase className="w-5 h-5 text-[#1D4ED8]" />
                 <span>Round Out Coaching Staff (Coordinators)</span>
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#4E565E] mt-0.5">
                 Hire coordinators whose schemes and specialty traits complement your roster's strengths and sharpen execution across every phase.
               </p>
             </div>
@@ -741,44 +750,44 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
 
           {/* Current Staff Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-slate-800/70 border border-slate-700/70 rounded-2xl p-4 space-y-3 shadow-lg">
-              <span className="text-[10px] font-black uppercase text-blue-400">Current Offensive Coordinator</span>
+            <div className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-4 space-y-3 shadow-[3px_3px_0_rgba(20,23,26,0.07)]">
+              <span className="text-[10px] font-black uppercase text-[#1D4ED8]">Current Offensive Coordinator</span>
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="font-black text-base text-white">{staff.offensiveCoordinator.name}</h4>
-                  <div className="text-xs text-slate-400">{staff.offensiveCoordinator.scheme}</div>
+                  <h4 className="font-black text-base text-[#14171A]">{staff.offensiveCoordinator.name}</h4>
+                  <div className="text-xs text-[#4E565E]">{staff.offensiveCoordinator.scheme}</div>
                 </div>
-                <span className="text-base font-black text-emerald-400">{staff.offensiveCoordinator.overall} OVR</span>
+                <span className="text-base font-black text-[#15803D]">{staff.offensiveCoordinator.overall} OVR</span>
               </div>
-              <div className="text-xs text-amber-300 font-semibold bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
+              <div className="text-xs text-[#B45309] font-semibold bg-[#FAFBF9] p-2.5 rounded-[2px] border border-[#1C2127]">
                 Traits: {staff.offensiveCoordinator.traits.join(' • ')}
               </div>
             </div>
 
-            <div className="bg-slate-800/70 border border-slate-700/70 rounded-2xl p-4 space-y-3 shadow-lg">
-              <span className="text-[10px] font-black uppercase text-purple-400">Current Defensive Coordinator</span>
+            <div className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-4 space-y-3 shadow-[3px_3px_0_rgba(20,23,26,0.07)]">
+              <span className="text-[10px] font-black uppercase text-[#1D4ED8]">Current Defensive Coordinator</span>
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="font-black text-base text-white">{staff.defensiveCoordinator.name}</h4>
-                  <div className="text-xs text-slate-400">{staff.defensiveCoordinator.scheme}</div>
+                  <h4 className="font-black text-base text-[#14171A]">{staff.defensiveCoordinator.name}</h4>
+                  <div className="text-xs text-[#4E565E]">{staff.defensiveCoordinator.scheme}</div>
                 </div>
-                <span className="text-base font-black text-emerald-400">{staff.defensiveCoordinator.overall} OVR</span>
+                <span className="text-base font-black text-[#15803D]">{staff.defensiveCoordinator.overall} OVR</span>
               </div>
-              <div className="text-xs text-purple-300 font-semibold bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
+              <div className="text-xs text-[#1D4ED8] font-semibold bg-[#FAFBF9] p-2.5 rounded-[2px] border border-[#1C2127]">
                 Traits: {staff.defensiveCoordinator.traits.join(' • ')}
               </div>
             </div>
 
-            <div className="bg-slate-800/70 border border-slate-700/70 rounded-2xl p-4 space-y-3 shadow-lg">
-              <span className="text-[10px] font-black uppercase text-amber-400">Special Teams Coordinator</span>
+            <div className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-4 space-y-3 shadow-[3px_3px_0_rgba(20,23,26,0.07)]">
+              <span className="text-[10px] font-black uppercase text-[#B45309]">Special Teams Coordinator</span>
               <div className="flex items-center justify-between">
                 <div>
-                  <h4 className="font-black text-base text-white">{staff.specialTeamsCoordinator.name}</h4>
-                  <div className="text-xs text-slate-400">{staff.specialTeamsCoordinator.scheme}</div>
+                  <h4 className="font-black text-base text-[#14171A]">{staff.specialTeamsCoordinator.name}</h4>
+                  <div className="text-xs text-[#4E565E]">{staff.specialTeamsCoordinator.scheme}</div>
                 </div>
-                <span className="text-base font-black text-emerald-400">{staff.specialTeamsCoordinator.overall} OVR</span>
+                <span className="text-base font-black text-[#15803D]">{staff.specialTeamsCoordinator.overall} OVR</span>
               </div>
-              <div className="text-xs text-slate-300 font-semibold bg-slate-900/60 p-2.5 rounded-xl border border-slate-800">
+              <div className="text-xs text-[#14171A] font-semibold bg-[#FAFBF9] p-2.5 rounded-[2px] border border-[#1C2127]">
                 Traits: {staff.specialTeamsCoordinator.traits.join(' • ')}
               </div>
             </div>
@@ -786,22 +795,22 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
 
           {/* Available Coordinator Candidates */}
           <div className="space-y-3 pt-2">
-            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Available Coordinator Candidates:</h4>
+            <h4 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">Available Coordinator Candidates:</h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {INITIAL_STAFF_CANDIDATES.map(candidate => (
-                <div key={candidate.id} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-lg">
+                <div key={candidate.id} className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 flex flex-wrap items-center justify-between gap-4 shadow-[3px_3px_0_rgba(20,23,26,0.07)]">
                   <div>
-                    <span className="text-[10px] font-black uppercase text-blue-400">{candidate.role}</span>
-                    <h5 className="font-extrabold text-sm text-white">{candidate.name} ({candidate.overall} OVR)</h5>
-                    <div className="text-xs text-slate-400">{candidate.scheme}</div>
-                    <div className="text-xs text-amber-400 font-semibold mt-1">
+                    <span className="text-[10px] font-black uppercase text-[#1D4ED8]">{candidate.role}</span>
+                    <h5 className="font-extrabold text-sm text-[#14171A]">{candidate.name} ({candidate.overall} OVR)</h5>
+                    <div className="text-xs text-[#4E565E]">{candidate.scheme}</div>
+                    <div className="text-xs text-[#B45309] font-semibold mt-1">
                       ★ {candidate.traits.join(' • ')}
                     </div>
                   </div>
 
                   <button
                     onClick={() => handleHireCoordinator(candidate)}
-                    className="bg-blue-600 hover:bg-blue-500 text-white font-black text-xs px-4 py-2 rounded-xl transition-all shadow hover:scale-[1.02]"
+                    className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] font-black text-xs px-4 py-2 rounded-[2px] transition-all shadow hover:scale-[1.02]"
                   >
                     Hire Coordinator
                   </button>
@@ -810,16 +819,16 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
             </div>
 
             {/* Stage 5 Navigation */}
-            <div className="flex justify-between items-center pt-3 border-t border-slate-800/80">
+            <div className="flex justify-between items-center pt-3 border-t border-[#1C2127]/35">
               <button
                 onClick={() => setCurrentStage('cutdown')}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+                className="bg-[#F2F4F0] hover:bg-[#E7EBE4] text-[#14171A] font-bold text-xs px-4 py-2.5 rounded-[2px] transition-colors cursor-pointer"
               >
                 ← Back: Cutdowns (53)
               </button>
               <button
                 onClick={() => setCurrentStage('strategy')}
-                className="bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs px-5 py-2.5 rounded-xl transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
+                className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] font-extrabold text-xs px-5 py-2.5 rounded-[2px] transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
               >
                 <span>Next: Playbook & Strategy</span>
                 <ArrowRight className="w-4 h-4" />
@@ -832,13 +841,13 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
       {/* STAGE 6: INSTALL PLAYBOOK & SEASON STRATEGY */}
       {currentStage === 'strategy' && (
         <div className="space-y-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-5 shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-                <BookOpen className="w-5 h-5 text-emerald-400" />
+              <h3 className="text-base font-extrabold text-[#14171A] flex items-center gap-2">
+                <BookOpen className="w-5 h-5 text-[#15803D]" />
                 <span>Install New Season Madden Playbooks & Tactical Identity</span>
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-[#4E565E] mt-0.5">
                 Lock in your playbooks, base personnel package, cadence, and matchup sub-rules tailored to your roster's attributes.
               </p>
             </div>
@@ -847,12 +856,12 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             
             {/* Offensive Madden Playbook */}
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4 space-y-3">
-              <label className="text-xs font-bold text-slate-300 block">Offensive Madden Playbook:</label>
+            <div className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-4 space-y-3">
+              <label className="text-xs font-bold text-[#14171A] block">Offensive Madden Playbook:</label>
               <select
                 value={selectedOffensivePbId}
                 onChange={(e) => setSelectedOffensivePbId(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
+                className="w-full bg-[#FAFBF9] border border-[#C8D0C5] rounded-[2px] px-3 py-2 text-xs text-[#14171A] font-bold"
               >
                 {MADDEN_OFFENSIVE_PLAYBOOKS.map(pb => (
                   <option key={pb.id} value={pb.id}>{pb.playbookName} — {pb.coordinatorTree}</option>
@@ -861,12 +870,12 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
             </div>
 
             {/* Defensive Madden Playbook */}
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4 space-y-3">
-              <label className="text-xs font-bold text-slate-300 block">Defensive Madden Playbook:</label>
+            <div className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-4 space-y-3">
+              <label className="text-xs font-bold text-[#14171A] block">Defensive Madden Playbook:</label>
               <select
                 value={selectedDefensivePbId}
                 onChange={(e) => setSelectedDefensivePbId(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
+                className="w-full bg-[#FAFBF9] border border-[#C8D0C5] rounded-[2px] px-3 py-2 text-xs text-[#14171A] font-bold"
               >
                 {MADDEN_DEFENSIVE_PLAYBOOKS.map(pb => (
                   <option key={pb.id} value={pb.id}>{pb.playbookName}</option>
@@ -875,12 +884,12 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
             </div>
 
             {/* Base Personnel */}
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4 space-y-3">
-              <label className="text-xs font-bold text-slate-300 block">Primary Base Personnel Package:</label>
+            <div className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-4 space-y-3">
+              <label className="text-xs font-bold text-[#14171A] block">Primary Base Personnel Package:</label>
               <select
                 value={selectedPersonnel}
                 onChange={(e) => setSelectedPersonnel(e.target.value as PersonnelPackage)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
+                className="w-full bg-[#FAFBF9] border border-[#C8D0C5] rounded-[2px] px-3 py-2 text-xs text-[#14171A] font-bold"
               >
                 <option value="11 Personnel (1 TE, 1 RB, 3 WR)">11 Personnel (1 TE, 1 RB, 3 WR) — Balanced 3-Wide</option>
                 <option value="12 Personnel (2 TE, 1 RB, 2 WR)">12 Personnel (2 TE, 1 RB, 2 WR) — Dual Tight End</option>
@@ -892,12 +901,12 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
             </div>
 
             {/* Tempo Strategy */}
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4 space-y-3">
-              <label className="text-xs font-bold text-slate-300 block">Game Tempo Strategy:</label>
+            <div className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-4 space-y-3">
+              <label className="text-xs font-bold text-[#14171A] block">Game Tempo Strategy:</label>
               <select
                 value={selectedTempo}
                 onChange={(e) => setSelectedTempo(e.target.value as TempoStrategy)}
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-bold"
+                className="w-full bg-[#FAFBF9] border border-[#C8D0C5] rounded-[2px] px-3 py-2 text-xs text-[#14171A] font-bold"
               >
                 <option value="Balanced">Balanced — Standard Cadence</option>
                 <option value="Up-Tempo (Hurry-Up)">Up-Tempo (Hurry-Up) — Fast Pace</option>
@@ -910,7 +919,7 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
 
           {/* Sub-strategy rules */}
           <div className="space-y-2 pt-2">
-            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider">Active Tactical Sub-Rules:</h4>
+            <h4 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">Active Tactical Sub-Rules:</h4>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {DEFAULT_SUB_STRATEGY_RULES.map(rule => {
                 const isActive = activeSubRules.includes(rule.id);
@@ -921,17 +930,17 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
                       if (isActive) setActiveSubRules(activeSubRules.filter(id => id !== rule.id));
                       else setActiveSubRules([...activeSubRules, rule.id]);
                     }}
-                    className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                      isActive ? 'bg-amber-950/40 border-amber-500 text-white' : 'bg-slate-800/40 border-slate-700 text-slate-400'
+                    className={`p-3.5 rounded-[2px] border cursor-pointer transition-all ${
+                      isActive ? 'bg-[#B45309]/8 border-amber-500 text-[#14171A]' : 'bg-[#F2F4F0] border-[#C8D0C5] text-[#4E565E]'
                     }`}
                   >
                     <div className="flex items-center justify-between font-extrabold text-sm mb-1">
                       <span>{rule.name}</span>
-                      <span className={`text-[10px] font-black px-2 py-0.5 rounded ${isActive ? 'bg-amber-500 text-slate-950' : 'bg-slate-700 text-slate-400'}`}>
+                      <span className={`text-[10px] font-black px-2 py-0.5 rounded ${isActive ? 'bg-amber-500 text-slate-950' : 'bg-[#E7EBE4] text-[#4E565E]'}`}>
                         {isActive ? 'ACTIVE' : 'INACTIVE'}
                       </span>
                     </div>
-                    <div className="text-xs text-slate-300">{rule.tacticalAction}</div>
+                    <div className="text-xs text-[#14171A]">{rule.tacticalAction}</div>
                   </div>
                 );
               })}
@@ -939,18 +948,18 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
           </div>
 
           {/* Finalize Button */}
-          <div className="pt-6 border-t border-slate-800 flex justify-between items-center">
+          <div className="pt-6 border-t border-[#1C2127] flex justify-between items-center">
             <button
               onClick={() => setCurrentStage('staff')}
-              className="bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs px-4 py-2.5 rounded-xl transition-colors cursor-pointer"
+              className="bg-[#F2F4F0] hover:bg-[#E7EBE4] text-[#14171A] font-bold text-xs px-4 py-2.5 rounded-[2px] transition-colors cursor-pointer"
             >
               ← Back: Staff Round-Out
             </button>
             <button
               onClick={handleFinalizeOffseason}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm px-8 py-4 rounded-2xl transition-all shadow-2xl flex items-center gap-2 hover:scale-[1.02] cursor-pointer"
+              className="bg-emerald-600 hover:bg-emerald-500 text-[#FAFBF9] font-black text-sm px-8 py-4 rounded-[2px] transition-all shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex items-center gap-2 hover:scale-[1.02] cursor-pointer"
             >
-              <Sparkles className="w-5 h-5 text-amber-300" />
+              <Sparkles className="w-5 h-5 text-[#B45309]" />
               <span>Finalize Offseason & Advance to Regular Season Week 1</span>
               <ArrowRight className="w-5 h-5" />
             </button>
