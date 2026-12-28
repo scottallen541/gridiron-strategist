@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { CoachProfile, CoachArchetype, GameDifficulty } from './types/coach';
 import { Team, TeamRecord } from './types/team';
 import { Gameplan, ScoutingReport } from './types/gameplan';
@@ -13,6 +13,22 @@ import { generateLeagueSchedule, simulateLeagueWeek } from './engine/seasonEngin
 import { generateScoutingReport } from './engine/scoutingEngine';
 import { SimResult, HalftimeState } from './engine/simulationEngine';
 import { deriveDevTrait, calculateXpToNextUpgrade } from './engine/progressionEngine';
+import {
+  CareerSaveMetadata,
+  CareerSnapshot,
+  buildCareerMetadata,
+  createCareerId,
+  deleteCareer,
+  duplicateCareer,
+  exportCareerToJson,
+  getCachedCareerIndex,
+  importCareerFromJson,
+  listSavedCareers,
+  loadCareer,
+  renameCareer,
+  saveCareer,
+  setLastActiveCareerId,
+} from './engine/careerStorage';
 
 // Components
 import { Header } from './components/Header';
@@ -27,43 +43,35 @@ import { DraftView } from './components/DraftView';
 import { StandingsView } from './components/StandingsView';
 import { CoachTreeView } from './components/CoachTreeView';
 import { CareerOnboardingView, InitialSchemeChoice } from './components/CareerOnboardingView';
+import { HomeScreenView } from './components/HomeScreenView';
 import { OffseasonHubView } from './components/OffseasonHubView';
 import { YardLineRail } from './components/PlayDiagramSvg';
 import { DEFAULT_SUB_ROTATION, PersonnelPackage, TempoStrategy } from './types/strategy';
 import confetti from 'canvas-confetti';
 
+type AppScreen = 'home' | 'onboarding' | 'game';
+
 export const App: React.FC = () => {
-  const [careerStarted, setCareerStarted] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('gs_career_started') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [screen, setScreen] = useState<AppScreen>('home');
+  const [savedCareers, setSavedCareers] = useState<CareerSaveMetadata[]>(() => getCachedCareerIndex());
+  const [activeCareerId, setActiveCareerId] = useState<string | null>(null);
+  const [activeSaveName, setActiveSaveName] = useState<string>('');
+  const [activeCreatedAt, setActiveCreatedAt] = useState<string>(() => new Date().toISOString());
+  const [loadingCareerId, setLoadingCareerId] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const isHydratingRef = useRef<boolean>(false);
+  const saveFeedbackTimerRef = useRef<number | null>(null);
+
   const [allTeams, setAllTeams] = useState<Team[]>(INITIAL_TEAMS);
-  const [userTeamId, setUserTeamId] = useState<string>(() => {
-    try {
-      return localStorage.getItem('gs_team_id') || 'kc';
-    } catch {
-      return 'kc';
-    }
-  });
+  const [userTeamId, setUserTeamId] = useState<string>('kc');
   const [currentWeek, setCurrentWeek] = useState<number>(1);
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(false);
   const [scoutingPoints, setScoutingPoints] = useState<number>(60);
 
   // Coach Profile
   const [coach, setCoach] = useState<CoachProfile>(() => {
-    let savedDifficulty: GameDifficulty = 'Medium';
-    try {
-      const raw = localStorage.getItem('gs_difficulty');
-      if (raw === 'Easy' || raw === 'Medium' || raw === 'Hard') {
-        savedDifficulty = raw;
-      }
-    } catch {
-      // ignore storage errors
-    }
+    const savedDifficulty: GameDifficulty = 'Medium';
     return {
       id: 'coach_1',
       name: 'Coach Miller',
@@ -556,27 +564,237 @@ export const App: React.FC = () => {
     setActiveTab('dashboard');
   };
 
+  // Sync authoritative saved career list from IndexedDB on mount
+  useEffect(() => {
+    listSavedCareers()
+      .then((list) => setSavedCareers(list))
+      .catch(() => {});
+  }, []);
+
+  // Build snapshot of the current active career
+  const buildCurrentSnapshot = useCallback((): CareerSnapshot => ({
+    allTeams,
+    userTeamId,
+    currentWeek,
+    seasonYear,
+    activeTab,
+    scoutingPoints,
+    coach,
+    prospects,
+    allPicks,
+    freeAgents,
+    schedule,
+    gameplan,
+    completedWeekResults,
+    weekHalftimeStates,
+  }), [
+    allTeams,
+    userTeamId,
+    currentWeek,
+    seasonYear,
+    activeTab,
+    scoutingPoints,
+    coach,
+    prospects,
+    allPicks,
+    freeAgents,
+    schedule,
+    gameplan,
+    completedWeekResults,
+    weekHalftimeStates,
+  ]);
+
+  // Persist active career to IndexedDB + refresh metadata list
+  const persistActiveCareer = useCallback(
+    async (showBanner: boolean = false) => {
+      if (!activeCareerId || isHydratingRef.current) return;
+      if (showBanner) setSaveStatus('saving');
+
+      const snapshot = buildCurrentSnapshot();
+      const meta = buildCareerMetadata(activeCareerId, activeSaveName, activeCreatedAt, snapshot);
+
+      try {
+        await saveCareer({
+          id: activeCareerId,
+          meta,
+          state: snapshot,
+        });
+        setLastSavedAt(meta.savedAt);
+        setSavedCareers((prev) =>
+          [meta, ...prev.filter((m) => m.id !== meta.id)].sort(
+            (a, b) => new Date(b.savedAt).getTime() - new Date(a.savedAt).getTime()
+          )
+        );
+        if (showBanner) {
+          setSaveStatus('saved');
+          if (saveFeedbackTimerRef.current) window.clearTimeout(saveFeedbackTimerRef.current);
+          saveFeedbackTimerRef.current = window.setTimeout(() => {
+            setSaveStatus('idle');
+          }, 2200);
+        }
+      } catch (err) {
+        console.error('Failed to save career:', err);
+        if (showBanner) setSaveStatus('idle');
+      }
+    },
+    [activeCareerId, activeSaveName, activeCreatedAt, buildCurrentSnapshot]
+  );
+
+  // Auto-save whenever active career state changes (debounced 450ms)
+  useEffect(() => {
+    if (screen !== 'game' || !activeCareerId || isHydratingRef.current) return;
+    const timer = window.setTimeout(() => {
+      void persistActiveCareer(false);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [screen, activeCareerId, persistActiveCareer]);
+
+  // Flush save if user refreshes or switches away from tab
+  useEffect(() => {
+    if (screen !== 'game' || !activeCareerId) return;
+    const handleFlush = () => {
+      void persistActiveCareer(false);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') handleFlush();
+    };
+    window.addEventListener('pagehide', handleFlush);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('pagehide', handleFlush);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [screen, activeCareerId, persistActiveCareer]);
+
+  // Manual Save button handler
+  const handleManualSave = () => {
+    void persistActiveCareer(true);
+  };
+
+  // Save & Return to Home Screen
+  const handleGoHome = async () => {
+    if (activeCareerId) {
+      await persistActiveCareer(false);
+    }
+    const freshList = await listSavedCareers();
+    setSavedCareers(freshList);
+    setScreen('home');
+  };
+
+  // Load any saved career from the Vault
+  const handleLoadCareer = async (id: string) => {
+    setLoadingCareerId(id);
+    try {
+      const record = await loadCareer(id);
+      if (!record) {
+        alert('Could not find saved career data. It may have been removed.');
+        const refreshed = await listSavedCareers();
+        setSavedCareers(refreshed);
+        return;
+      }
+
+      isHydratingRef.current = true;
+      const snap = record.state;
+
+      setAllTeams(snap.allTeams);
+      setUserTeamId(snap.userTeamId);
+      setCurrentWeek(snap.currentWeek);
+      setSeasonYear(snap.seasonYear);
+      setActiveTab(snap.activeTab || 'dashboard');
+      setScoutingPoints(snap.scoutingPoints ?? 60);
+      setCoach(snap.coach);
+      setProspects(snap.prospects || generateDraftClass());
+      setAllPicks(snap.allPicks || generateInitialDraftPicks(snap.allTeams.map((t) => t.id)));
+      setFreeAgents(snap.freeAgents || buildMadden27FreeAgents());
+      setSchedule(snap.schedule);
+      setGameplan(snap.gameplan);
+      setCompletedWeekResults(snap.completedWeekResults || {});
+      setWeekHalftimeStates(snap.weekHalftimeStates || {});
+
+      setActiveCareerId(record.id);
+      setActiveSaveName(record.meta.saveName);
+      setActiveCreatedAt(record.meta.createdAt);
+      setLastSavedAt(record.meta.savedAt);
+      setLastActiveCareerId(record.id);
+      setScreen('game');
+
+      window.setTimeout(() => {
+        isHydratingRef.current = false;
+      }, 0);
+    } catch (err) {
+      console.error('Failed to load career:', err);
+      alert('Failed to load saved career.');
+      isHydratingRef.current = false;
+    } finally {
+      setLoadingCareerId(null);
+    }
+  };
+
+  const handleDeleteCareer = async (id: string) => {
+    await deleteCareer(id);
+    if (activeCareerId === id) {
+      setActiveCareerId(null);
+    }
+    const freshList = await listSavedCareers();
+    setSavedCareers(freshList);
+  };
+
+  const handleRenameCareer = async (id: string, newName: string) => {
+    const updated = await renameCareer(id, newName);
+    if (updated && activeCareerId === id) {
+      setActiveSaveName(updated.saveName);
+    }
+    const freshList = await listSavedCareers();
+    setSavedCareers(freshList);
+  };
+
+  const handleDuplicateCareer = async (id: string) => {
+    await duplicateCareer(id);
+    const freshList = await listSavedCareers();
+    setSavedCareers(freshList);
+  };
+
+  const handleExportCareer = async (id: string) => {
+    const json = await exportCareerToJson(id);
+    if (!json) return;
+    const meta = savedCareers.find((m) => m.id === id);
+    const slug = (meta?.saveName || 'career')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `gridiron-strategist-${slug}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportCareerFile = async (file: File) => {
+    const text = await file.text();
+    const imported = await importCareerFromJson(text);
+    const freshList = await listSavedCareers();
+    setSavedCareers(freshList);
+    await handleLoadCareer(imported.id);
+  };
+
   // New Career setup from 4-step onboarding flow
-  const handleStartCareer = (
+  const handleStartCareer = async (
     name: string,
     teamId: string,
     arch: CoachArchetype,
     difficulty: GameDifficulty,
     initialScheme: InitialSchemeChoice
   ) => {
-    const freshTeams = INITIAL_TEAMS;
+    // Deep-clone rosters so every saved career is 100% isolated
+    const freshTeams: Team[] = JSON.parse(JSON.stringify(INITIAL_TEAMS));
     const freshSchedule = generateLeagueSchedule(freshTeams);
-    setAllTeams(freshTeams);
-    setSchedule(freshSchedule);
-    setUserTeamId(teamId);
-    setCurrentWeek(1);
-    setSeasonYear(2026);
-    setCompletedWeekResults({});
-    setWeekHalftimeStates({});
-    setProspects(generateDraftClass());
-    setAllPicks(generateInitialDraftPicks(freshTeams.map(t => t.id)));
-    setFreeAgents(buildMadden27FreeAgents());
-    setScoutingPoints(60);
+    const freshProspects = generateDraftClass();
+    const freshPicks = generateInitialDraftPicks(freshTeams.map((t) => t.id));
+    const freshFreeAgents = buildMadden27FreeAgents();
 
     const initialSkills: Record<string, boolean> = {
       scout_t1: true,
@@ -590,8 +808,8 @@ export const App: React.FC = () => {
     if (arch === 'Defensive Mastermind') initialSkills['tact_t2'] = true;
     if (arch === 'Player Developer') initialSkills['lead_t2'] = true;
 
-    setCoach({
-      id: 'coach_new',
+    const newCoach: CoachProfile = {
+      id: `coach_${Date.now()}`,
       name,
       archetype: arch,
       difficulty,
@@ -611,25 +829,25 @@ export const App: React.FC = () => {
         coachOfYearAwards: 0,
         gameplanMasteryBadges: 0,
       },
-    });
+    };
 
     const week1Match = freshSchedule.find(
-      g => g.week === 1 && (g.homeTeamId === teamId || g.awayTeamId === teamId)
+      (g) => g.week === 1 && (g.homeTeamId === teamId || g.awayTeamId === teamId)
     );
     const week1OppId = week1Match
       ? week1Match.homeTeamId === teamId
         ? week1Match.awayTeamId
         : week1Match.homeTeamId
-      : freshTeams.find(t => t.id !== teamId)?.id || 'bal';
+      : freshTeams.find((t) => t.id !== teamId)?.id || 'bal';
 
     const installedOffPb =
-      MADDEN_OFFENSIVE_PLAYBOOKS.find(p => p.id === initialScheme.offensivePlaybookId) ||
+      MADDEN_OFFENSIVE_PLAYBOOKS.find((p) => p.id === initialScheme.offensivePlaybookId) ||
       MADDEN_OFFENSIVE_PLAYBOOKS[0];
     const installedDefPb =
-      MADDEN_DEFENSIVE_PLAYBOOKS.find(p => p.id === initialScheme.defensivePlaybookId) ||
+      MADDEN_DEFENSIVE_PLAYBOOKS.find((p) => p.id === initialScheme.defensivePlaybookId) ||
       MADDEN_DEFENSIVE_PLAYBOOKS[0];
 
-    setGameplan({
+    const newGameplan: Gameplan = {
       teamId,
       week: 1,
       opponentTeamId: week1OppId,
@@ -652,28 +870,97 @@ export const App: React.FC = () => {
       defensiveBlitzRate: initialScheme.defensiveBlitzRate,
       stopTheRunPriority: initialScheme.stopTheRunPriority,
       gameplanReadinessScore: 75,
-    });
+    };
 
-    try {
-      localStorage.setItem('gs_career_started', 'true');
-      localStorage.setItem('gs_team_id', teamId);
-      localStorage.setItem('gs_difficulty', difficulty);
-    } catch {
-      // ignore storage errors
-    }
+    const newCareerId = createCareerId();
+    const createdAt = new Date().toISOString();
+    const selectedTeam = freshTeams.find((t) => t.id === teamId) || freshTeams[0];
+    const defaultSaveName = `${name} — ${selectedTeam.name}`;
 
-    setCareerStarted(true);
-    setShowOnboarding(false);
+    const initialSnapshot: CareerSnapshot = {
+      allTeams: freshTeams,
+      userTeamId: teamId,
+      currentWeek: 1,
+      seasonYear: 2026,
+      activeTab: 'dashboard',
+      scoutingPoints: 60,
+      coach: newCoach,
+      prospects: freshProspects,
+      allPicks: freshPicks,
+      freeAgents: freshFreeAgents,
+      schedule: freshSchedule,
+      gameplan: newGameplan,
+      completedWeekResults: {},
+      weekHalftimeStates: {},
+    };
+
+    const meta = buildCareerMetadata(newCareerId, defaultSaveName, createdAt, initialSnapshot);
+
+    isHydratingRef.current = true;
+    setAllTeams(freshTeams);
+    setSchedule(freshSchedule);
+    setUserTeamId(teamId);
+    setCurrentWeek(1);
+    setSeasonYear(2026);
+    setCompletedWeekResults({});
+    setWeekHalftimeStates({});
+    setProspects(freshProspects);
+    setAllPicks(freshPicks);
+    setFreeAgents(freshFreeAgents);
+    setScoutingPoints(60);
+    setCoach(newCoach);
+    setGameplan(newGameplan);
+    setActiveCareerId(newCareerId);
+    setActiveSaveName(defaultSaveName);
+    setActiveCreatedAt(createdAt);
+    setLastSavedAt(meta.savedAt);
     setActiveTab('dashboard');
+    setScreen('game');
+
+    // Immediately write the new career slot to IndexedDB so even an instant refresh preserves it!
+    try {
+      await saveCareer({
+        id: newCareerId,
+        meta,
+        state: initialSnapshot,
+      });
+      const freshList = await listSavedCareers();
+      setSavedCareers(freshList);
+    } catch (err) {
+      console.error('Initial career save failed:', err);
+    } finally {
+      window.setTimeout(() => {
+        isHydratingRef.current = false;
+      }, 0);
+    }
   };
 
-  if (!careerStarted || showOnboarding) {
+  if (screen === 'home') {
+    return (
+      <HomeScreenView
+        savedCareers={savedCareers}
+        teams={INITIAL_TEAMS}
+        loadingCareerId={loadingCareerId}
+        activeCareerId={activeCareerId}
+        onLoadCareer={handleLoadCareer}
+        onStartNewCareer={() => setScreen('onboarding')}
+        onDeleteCareer={handleDeleteCareer}
+        onRenameCareer={handleRenameCareer}
+        onDuplicateCareer={handleDuplicateCareer}
+        onExportCareer={handleExportCareer}
+        onImportCareerFile={handleImportCareerFile}
+        onReturnToActiveCareer={activeCareerId ? () => setScreen('game') : undefined}
+      />
+    );
+  }
+
+  if (screen === 'onboarding') {
     return (
       <CareerOnboardingView
         teams={INITIAL_TEAMS}
         onCompleteOnboarding={handleStartCareer}
-        onCancel={careerStarted ? () => setShowOnboarding(false) : undefined}
-        showCancel={careerStarted}
+        onCancel={() => setScreen('home')}
+        showCancel={true}
       />
     );
   }
@@ -697,8 +984,13 @@ export const App: React.FC = () => {
         currentWeek={currentWeek}
         seasonYear={seasonYear}
         opponentTeam={opponentTeam}
+        saveStatus={saveStatus}
+        lastSavedAt={lastSavedAt}
         onOpenSkillTree={() => setActiveTab('coachTree')}
-        onNewCareer={() => setShowOnboarding(true)}
+        onSaveCareer={handleManualSave}
+        onGoHome={() => {
+          void handleGoHome();
+        }}
       />
 
       {/* Main Navigation Bar */}
