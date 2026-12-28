@@ -12,6 +12,7 @@ import {
 } from '../types/game';
 import { CoachProfile } from '../types/coach';
 import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
+import { MADDEN_OFFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
 import {
   DefensiveShell,
   ReceiverRole,
@@ -419,13 +420,14 @@ function runHalfSimulation(
 
   const selectReceiver = (
     offGp: Gameplan,
+    activePersonnel: PersonnelPackage,
     skill: ReturnType<typeof getSkillPlayers>,
     isUserDrive: boolean,
     isRedZone: boolean,
     down: number,
     distance: number
   ): { player: Player; role: ReceiverRole; overTargetedPenalty: number } => {
-    const eligible = getEligibleReceiverRoles(offGp.personnelPackage);
+    const eligible = getEligibleReceiverRoles(activePersonnel);
     const rules = offGp.activeSubStrategyRuleIds || [];
     const rzPriority = offGp.skillTouches?.find(t => t.redzonePriority);
 
@@ -518,7 +520,9 @@ function runHalfSimulation(
     const offRules = offGp.activeSubStrategyRuleIds || [];
     const defRules = defGp.activeSubStrategyRuleIds || [];
 
-    const offPersonnel: PersonnelPackage = offGp.personnelPackage || '11 Personnel (1 TE, 1 RB, 3 WR)';
+    const weeklyBasePersonnel: PersonnelPackage = offGp.personnelPackage || '11 Personnel (1 TE, 1 RB, 3 WR)';
+    const installedOffPb = MADDEN_OFFENSIVE_PLAYBOOKS.find(p => p.id === offGp.offensivePlaybookId);
+    const playbookCorePersonnel: PersonnelPackage = installedOffPb?.primaryPersonnel || weeklyBasePersonnel;
     const offAlignment: FormationAlignment = offGp.formationAlignment || 'Balanced';
     const isOffNoHuddle =
       offGp.tempo === 'Turbo (No-Huddle / Tempo Trap)' ||
@@ -527,7 +531,7 @@ function runHalfSimulation(
 
     const schemeInteraction = evaluateCoverageVsOffense(
       offGp.offensiveStyle,
-      offPersonnel,
+      weeklyBasePersonnel,
       offAlignment,
       defGp.defensivePrimaryCoverage,
       defGp.defensiveBlitzRate
@@ -544,6 +548,7 @@ function runHalfSimulation(
     let driveResult: DriveEvent['result'] = 'Punt';
 
     let lockedDefShell: DefensiveShell | null = null;
+    let lockedOffPersonnel: PersonnelPackage | null = null;
     let driveSnapCount = 0;
     let driveActive = true;
 
@@ -586,12 +591,35 @@ function runHalfSimulation(
         (offGp.tempo === 'Turbo (No-Huddle / Tempo Trap)' ||
           (isOffNoHuddle && offRules.includes('sub_tempo_formation_shift')));
 
-      const naturalShell: DefensiveShell = getNaturalDefensiveShell(offPersonnel, down, distance);
+      // Realistic NFL Playbook Anchor: ~65% Weekly Base Personnel Emphasis, ~35% Season Playbook Core / Situational packages
+      let snapPersonnel: PersonnelPackage = weeklyBasePersonnel;
+      if (tempoLockedDefense && lockedOffPersonnel) {
+        snapPersonnel = lockedOffPersonnel;
+      } else if (down === 3 && distance >= 7 && Math.random() < 0.55) {
+        snapPersonnel = weeklyBasePersonnel.startsWith('10 ') ? weeklyBasePersonnel : '11 Personnel (1 TE, 1 RB, 3 WR)';
+      } else if (down === 3 && distance <= 2 && Math.random() < 0.45 && !isHeavyPersonnel(weeklyBasePersonnel)) {
+        snapPersonnel = isHeavyPersonnel(playbookCorePersonnel) ? playbookCorePersonnel : '12 Personnel (2 TE, 1 RB, 2 WR)';
+      } else if (playbookCorePersonnel !== weeklyBasePersonnel && Math.random() < 0.35) {
+        snapPersonnel = playbookCorePersonnel;
+      }
+      if (!tempoLockedDefense) lockedOffPersonnel = snapPersonnel;
+
+      const naturalShell: DefensiveShell = getNaturalDefensiveShell(snapPersonnel, down, distance);
       const activeDefShell: DefensiveShell = tempoLockedDefense && lockedDefShell ? lockedDefShell : naturalShell;
       if (!tempoLockedDefense) lockedDefShell = activeDefShell;
 
       const defFatiguePenalty =
         isOffNoHuddle && driveSnapCount >= 5 ? clamp((driveSnapCount - 4) * 0.65, 0, 3.0) : 0;
+
+      // Double-edged Risk/Reward trade-off modifiers for active Tactical Sub-Package Rules!
+      const tempoShiftFatigueRisk =
+        offRules.includes('sub_tempo_formation_shift') && isOffNoHuddle && driveSnapCount >= 4;
+      const offRuleRunRiskMod =
+        (tempoShiftFatigueRisk ? -1.5 : 0) +
+        (offRules.includes('sub_slot_motion_mismatch') ? -1.4 : 0);
+      const defRuleRunRiskMod =
+        (defRules.includes('sub_star_wr_bracket') ? -2.5 : 0) +
+        (defRules.includes('sub_nascar_pass_rush') && down === 3 && distance >= 6 ? -5.5 : 0);
 
       // Run vs Pass split (symmetric for both user & AI!)
       let runChance = 44;
@@ -601,7 +629,7 @@ function runHalfSimulation(
       if (offGp.offensiveStyle === 'Play Action Heavy') runChance += 8;
       if (offAlignment === 'Condensed / Heavy Box') runChance += 9;
       if (offAlignment === 'Spread / Empty') runChance -= 16;
-      if (isHeavyPersonnel(offPersonnel) && offAlignment !== 'Spread / Empty') runChance += 7;
+      if (isHeavyPersonnel(snapPersonnel) && offAlignment !== 'Spread / Empty') runChance += 7;
       if (isUserDrive && rb1TargetCarries + rb2TargetCarries >= 30) runChance += 7;
       if (isUserDrive && gadgetTargetCarries >= 4) runChance += 3;
       if (isRedZone && offGp.redzoneFocus === 'Run Heavy') runChance += 15;
@@ -678,13 +706,13 @@ function runHalfSimulation(
 
           if (usage === 'Backfield / Wildcat') {
             const runEval = evaluateRunMatchup(offenseTeam, defenseTeam, gadgetPlayer, {
-              personnel: offPersonnel,
+              personnel: snapPersonnel,
               alignment: offAlignment,
               defShell: activeDefShell,
               stopTheRunPriority: defGp.stopTheRunPriority,
               heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
-              schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + 1.4,
-              schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + aiDefMod,
+              schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + offRuleRunRiskMod + 1.4,
+              schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + defRuleRunRiskMod + aiDefMod,
               fatiguePenaltyDef: defFatiguePenalty,
             });
 
@@ -766,13 +794,13 @@ function runHalfSimulation(
           involvedPlayers.rusher = currentRb.name;
 
           const runEval = evaluateRunMatchup(offenseTeam, defenseTeam, currentRb, {
-            personnel: offPersonnel,
+            personnel: snapPersonnel,
             alignment: offAlignment,
             defShell: activeDefShell,
             stopTheRunPriority: defGp.stopTheRunPriority,
             heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
-            schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + aiOffMod,
-            schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + aiDefMod,
+            schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + offRuleRunRiskMod + aiOffMod,
+            schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + defRuleRunRiskMod + aiDefMod,
             fatiguePenaltyDef: defFatiguePenalty,
           });
 
@@ -838,14 +866,23 @@ function runHalfSimulation(
           down === 3 &&
           distance >= 6;
 
+        // Real pass-protection & pass-rush risk trade-offs from active sub-package rules
+        const offRulePassProRiskMod =
+          (tempoShiftFatigueRisk ? -2.2 : 0) +
+          (offRules.includes('sub_boundary_size_iso') ? -2.0 : 0) +
+          (offRules.includes('sub_heavy_box_power') ? -1.2 : 0) +
+          (offRules.includes('sub_rb_choice_mismatch') && down === 3 ? -3.2 : 0);
+        const defRulePassRushRiskMod =
+          defRules.includes('sub_qb_contain_spy') ? -1.6 : 0;
+
         const passPro = evaluatePassProtection(offenseTeam, defenseTeam, {
           alignment: offAlignment,
-          personnel: offPersonnel,
+          personnel: snapPersonnel,
           blitzRate: defGp.defensiveBlitzRate,
           speedRushActive,
           playActionBonus: offGp.offensiveStyle === 'Play Action Heavy' && offAlignment !== 'Spread / Empty' ? 2.0 : 0,
-          schemeOffMod: offCoherence.offPassProMod + offInstallBonus * 0.3 + offFocusPro + aiOffMod * 0.6,
-          schemeDefMod: defCoherence.defPassRushMod + schemeInteraction.passRushMod + defInstallBonus * 0.6 + defFocusRush + aiDefMod * 0.6,
+          schemeOffMod: offCoherence.offPassProMod + offInstallBonus * 0.3 + offFocusPro + offRulePassProRiskMod + aiOffMod * 0.6,
+          schemeDefMod: defCoherence.defPassRushMod + schemeInteraction.passRushMod + defInstallBonus * 0.6 + defFocusRush + defRulePassRushRiskMod + aiDefMod * 0.6,
           fatiguePenaltyDef: defFatiguePenalty,
         });
 
@@ -857,10 +894,11 @@ function runHalfSimulation(
         const defFront = getFrontSeven(defenseTeam);
         const spyLb = defFront.lbs.sort((a, b) => b.attributes.speed - a.attributes.speed)[0] || passPro.topRusher;
         const spyActive = defRules.includes('sub_qb_contain_spy');
+        const nascarScrambleRiskBonus = speedRushActive ? 4.5 : 0;
         const canScramble =
           isPressured &&
           qb.attributes.speed >= 82 &&
-          Math.random() < clamp((qb.attributes.speed - 78) * 0.025 + schemeInteraction.scrambleBonusForQb * 0.01, 0.04, 0.35);
+          Math.random() < clamp((qb.attributes.speed - 78) * 0.025 + (schemeInteraction.scrambleBonusForQb + nascarScrambleRiskBonus) * 0.01, 0.04, 0.38);
 
         if (!canScramble && Math.random() < sackChance) {
           isSack = true;
@@ -886,6 +924,7 @@ function runHalfSimulation(
             qb.attributes.agility * 0.35 +
             (qb.attributes.breakTackle ?? 70) * 0.20 +
             schemeInteraction.scrambleBonusForQb +
+            nascarScrambleRiskBonus +
             getContactMassEdge(qb.weightLbs || 220, spyLb.weightLbs || 235) * 0.4;
           const spyScore =
             spyLb.attributes.speed * 0.40 +
@@ -910,6 +949,7 @@ function runHalfSimulation(
         } else {
           const { player: target, role: receiverRole, overTargetedPenalty } = selectReceiver(
             offGp,
+            snapPersonnel,
             offSkill,
             isUserDrive,
             isRedZone,
@@ -930,6 +970,9 @@ function runHalfSimulation(
             defGp.defensivePrimaryCoverage === 'Cover 1 Man' || defGp.defensivePrimaryCoverage === 'Cover 0 All-Out'
               ? 'Man'
               : 'Zone';
+          const isTwoHighZone =
+            defGp.defensivePrimaryCoverage === 'Cover 2 Zone' ||
+            defGp.defensivePrimaryCoverage === 'Cover 4 Quarters';
 
           const defSec = getSecondary(defenseTeam);
           const bracketActive =
@@ -941,14 +984,25 @@ function runHalfSimulation(
             activeDefShell === 'Base (4-3/3-4)' &&
             (offAlignment === 'Spread / Empty' || receiverRole === 'WR3' || receiverRole === 'TE1' || receiverRole === 'TE2');
 
+          // Real coverage & route-spacing trade-offs from active sub-package rules
+          const offRulePassSepRiskMod =
+            (offRules.includes('sub_heavy_box_power') ? -3.2 : 0) +
+            (offRules.includes('sub_slot_motion_mismatch') && coverageShell === 'Zone' ? -2.2 : 0);
+          const defRulePassCovRiskMod =
+            (defRules.includes('sub_star_wr_bracket') && receiverRole !== 'WR1' ? -3.0 : 0) +
+            (defRules.includes('sub_qb_contain_spy') ? -2.6 : 0);
+          const ruleIntRiskMod =
+            (offRules.includes('sub_boundary_size_iso') && isTwoHighZone ? 0.018 : 0) +
+            (offRules.includes('sub_slot_motion_mismatch') && coverageShell === 'Zone' ? 0.012 : 0);
+
           const recMatch = evaluateReceivingMatchup(target, defender, coverageShell, {
             isRedZone,
             boundarySizeIsoActive: offRules.includes('sub_boundary_size_iso') && (receiverRole === 'WR1' || receiverRole === 'TE1'),
-            slotMotionActive: offRules.includes('sub_slot_motion_mismatch') && (receiverRole === 'WR2' || receiverRole === 'WR3' || receiverRole === 'WR4'),
+            slotMotionActive: offRules.includes('sub_slot_motion_mismatch') && coverageShell === 'Man' && (receiverRole === 'WR2' || receiverRole === 'WR3' || receiverRole === 'WR4'),
             tempoShiftAdvantage: tempoMismatchCreated,
             bracketHelpDefender: bracketActive ? defSec.fs : undefined,
-            schemeOffMod: clamp(offCoherence.offSeparationMod + offInstallBonus + offFocusPass + aiOffMod - overTargetedPenalty, -10, 9),
-            schemeDefMod: clamp(defCoherence.defCoverageMod + schemeInteraction.passCoverageMod + defInstallBonus + defFocusCov + aiDefMod, -11, 10),
+            schemeOffMod: clamp(offCoherence.offSeparationMod + offInstallBonus + offFocusPass + offRulePassSepRiskMod + aiOffMod - overTargetedPenalty, -12, 9),
+            schemeDefMod: clamp(defCoherence.defCoverageMod + schemeInteraction.passCoverageMod + defInstallBonus + defFocusCov + defRulePassCovRiskMod + aiDefMod, -12, 10),
             fatiguePenaltyDef: defFatiguePenalty,
           });
 
@@ -967,9 +1021,9 @@ function runHalfSimulation(
           const roll = Math.random();
           const isComp = roll < compChance;
           const intRisk = clamp(
-            0.018 + Math.max(0, -recMatch.totalEdge) * 0.0038 + (isPressured ? 0.011 : 0) + (bracketActive ? 0.014 : 0) + (overTargetedPenalty * 0.004) - ((qb.attributes.awareness - 80) * 0.0007),
+            0.018 + Math.max(0, -recMatch.totalEdge) * 0.0038 + (isPressured ? 0.011 : 0) + (bracketActive ? 0.014 : 0) + ruleIntRiskMod + (overTargetedPenalty * 0.004) - ((qb.attributes.awareness - 80) * 0.0007),
             0.006,
-            0.11
+            0.12
           );
           const isInt = !isComp && Math.random() < intRisk * 1.65;
 
@@ -1131,7 +1185,7 @@ function runHalfSimulation(
         if (goForIt) {
           fourthType = 'Run';
           const fourthRunEval = evaluateRunMatchup(offenseTeam, defenseTeam, offSkill.rb1, {
-            personnel: offPersonnel,
+            personnel: snapPersonnel,
             alignment: offAlignment,
             defShell: 'Base (4-3/3-4)',
             stopTheRunPriority: true,
@@ -1389,14 +1443,15 @@ export function simulateSecondHalf(
     (isUserHome && state.homeScore > state.awayScore) ||
     (!isUserHome && state.awayScore > state.homeScore);
   const conflictCount = userCoherence.diagnostics.filter(d => d.severity === 'conflict').length;
-  const baseXp = 250;
-  const resultBonus = userWon ? 350 : 100;
-  const gameplanCounterBonus = state.counterExecutionsCount * 55 + (matchupWinRate >= 55 ? 120 : 30);
-  const touchesFulfillmentBonus = Math.abs(state.userRb1Carries - rb1TargetCarries) <= 5 ? 150 : 50;
-  const defensiveLockdownBonus = state.opponentWr1Catches <= 5 ? 150 : 40;
+  const baseXp = 120;
+  const resultBonus = userWon ? 150 : 40;
+  const gameplanCounterBonus = Math.min(85, state.counterExecutionsCount * 15) + (matchupWinRate >= 55 ? 45 : 15);
+  const touchesFulfillmentBonus = Math.abs(state.userRb1Carries - rb1TargetCarries) <= 5 ? 35 : 10;
+  const defensiveLockdownBonus = state.opponentWr1Catches <= 5 ? 35 : 10;
 
-  const totalXpEarned =
+  const rawXpEarned =
     baseXp + resultBonus + gameplanCounterBonus + touchesFulfillmentBonus + defensiveLockdownBonus;
+  const totalXpEarned = coach.skills['lead_t5'] ? Math.round(rawXpEarned * 1.5) : rawXpEarned;
 
   const oldXp = coach.xp;
   let newXp = oldXp + totalXpEarned;
@@ -1408,8 +1463,8 @@ export function simulateSecondHalf(
   while (newXp >= xpReq) {
     newXp -= xpReq;
     newLevel++;
-    skillPointsAwarded += 2;
-    xpReq = Math.floor(xpReq * 1.25);
+    skillPointsAwarded += 1;
+    xpReq = Math.floor(xpReq * 1.28);
   }
 
   const hasOffAdj = adjustment && adjustment.offense.category !== 'none';

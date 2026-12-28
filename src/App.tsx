@@ -6,7 +6,7 @@ import { DraftProspect, DraftPick } from './types/draft';
 import { ScheduledGame } from './types/game';
 import { Player } from './types/player';
 import { TeamCoachingStaff } from './types/staff';
-import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS, DEFAULT_SUB_STRATEGY_RULES } from './data/maddenPlaybooks';
+import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS, DEFAULT_SUB_STRATEGY_RULES, getMaxActiveSubRules } from './data/maddenPlaybooks';
 import { INITIAL_TEAMS } from './data/teamsData';
 import { generateDraftClass, generateInitialDraftPicks } from './engine/draftEngine';
 import { generateLeagueSchedule, simulateLeagueWeek } from './engine/seasonEngine';
@@ -70,8 +70,8 @@ export const App: React.FC = () => {
       difficulty: savedDifficulty,
       level: 1,
       xp: 0,
-      xpToNextLevel: 500,
-      skillPoints: 2,
+      xpToNextLevel: 1200,
+      skillPoints: 0,
       skillRating: 72,
       skills: {
         scout_t1: true,
@@ -137,7 +137,7 @@ export const App: React.FC = () => {
     personnelPackage: '11 Personnel (1 TE, 1 RB, 3 WR)',
     formationAlignment: 'Balanced',
     tempo: 'Balanced',
-    activeSubStrategyRuleIds: ['sub_nascar_pass_rush', 'sub_star_wr_bracket'],
+    activeSubStrategyRuleIds: ['sub_nascar_pass_rush'],
     skillTouches: [],
     maxInstallSlots: 1,
     installedPlays: [],
@@ -519,7 +519,7 @@ export const App: React.FC = () => {
       weeklyDefensiveFocus: defPb.signaturePlays[0],
       personnelPackage: updatedPersonnel,
       tempo: updatedTempo,
-      activeSubStrategyRuleIds: activeSubRules,
+      activeSubStrategyRuleIds: activeSubRules.slice(0, getMaxActiveSubRules(coach.skills)),
       skillTouches: [],
       maxInstallSlots: coach.skills['prep_t2'] ? 2 : 1,
       installedPlays: [],
@@ -588,8 +588,8 @@ export const App: React.FC = () => {
       difficulty,
       level: 1,
       xp: 0,
-      xpToNextLevel: 500,
-      skillPoints: 2,
+      xpToNextLevel: 1200,
+      skillPoints: 0,
       skillRating: 72,
       skills: initialSkills,
       stats: {
@@ -631,7 +631,7 @@ export const App: React.FC = () => {
       personnelPackage: initialScheme.personnelPackage,
       formationAlignment: initialScheme.formationAlignment,
       tempo: initialScheme.tempo,
-      activeSubStrategyRuleIds: ['sub_nascar_pass_rush', 'sub_star_wr_bracket'],
+      activeSubStrategyRuleIds: ['sub_nascar_pass_rush'],
       skillTouches: [],
       maxInstallSlots: arch === 'Offensive Architect' ? 2 : 1,
       installedPlays: [],
@@ -741,8 +741,10 @@ export const App: React.FC = () => {
             userTeam={userTeam}
             opponentTeam={opponentTeam}
             coach={coach}
+            scoutingReport={scoutingReport}
             onUpdateGameplan={setGameplan}
             onProceedToGameDay={() => setActiveTab('gameday')}
+            onOpenFilmRoom={() => setActiveTab('scouting')}
             onOpenSkillTree={() => setActiveTab('coachTree')}
           />
         )}

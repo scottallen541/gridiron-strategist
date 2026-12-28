@@ -91,7 +91,7 @@ export const CoachTreeView: React.FC<CoachTreeViewProps> = ({
               </span>
             </div>
             <p className="font-tech text-xs text-[#4E565E] mt-1">
-              ARCHETYPE: <span className="text-[#14171A] font-bold uppercase">{coach.archetype}</span> // DIFFICULTY: <strong className="text-[#C81E35] uppercase">{coach.difficulty || 'MEDIUM'}</strong>
+              ARCHETYPE: <span className="text-[#14171A] font-bold uppercase">{coach.archetype}</span> // DIFFICULTY: <strong className="text-[#C81E35] uppercase">{coach.difficulty || 'MEDIUM'}</strong> // XP TO NEXT PT: <strong className="text-[#1D4ED8]">{coach.xp} / {coach.xpToNextLevel}</strong>
             </p>
           </div>
         </div>
@@ -122,10 +122,10 @@ export const CoachTreeView: React.FC<CoachTreeViewProps> = ({
                 const firstNode = COACH_SKILL_NODES.find(n => n.category === cat.id);
                 if (firstNode) setSelectedNode(firstNode);
               }}
-              className={`p-3 rounded-[2px] border text-left transition-all ${
+              className={`p-3 rounded-[2px] border text-left transition-all cursor-pointer ${
                 isSelected
-                  ? 'bg-blue-600 border-blue-400 text-[#FAFBF9] shadow-[3px_3px_0_rgba(20,23,26,0.07)]'
-                  : 'bg-[#FAFBF9] border-[#1C2127] hover:bg-[#F2F4F0] text-[#4E565E] hover:text-[#FAFBF9]'
+                  ? 'bg-[#1D4ED8] border-[#1D4ED8] text-[#FAFBF9] shadow-[3px_3px_0_rgba(20,23,26,0.07)]'
+                  : 'bg-[#FAFBF9] border-[#1C2127] hover:bg-[#F2F4F0] text-[#4E565E] hover:text-[#14171A]'
               }`}
             >
               <div className="flex items-center gap-2 font-black text-sm">

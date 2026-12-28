@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { GadgetRusherUsage, Gameplan, SkillPlayerTouchTarget, WeeklyInstallPlay } from '../types/gameplan';
+import React, { useMemo, useState } from 'react';
+import { GadgetRusherUsage, Gameplan, ScoutingReport, SkillPlayerTouchTarget, WeeklyInstallPlay } from '../types/gameplan';
 import { Team } from '../types/team';
 import { CoachProfile } from '../types/coach';
 import { formatHeight } from '../types/player';
@@ -8,6 +8,7 @@ import {
   MADDEN_OFFENSIVE_PLAYBOOKS,
   MADDEN_DEFENSIVE_PLAYBOOKS,
   DEFAULT_SUB_STRATEGY_RULES,
+  getMaxActiveSubRules,
 } from '../data/maddenPlaybooks';
 import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
 import {
@@ -40,27 +41,36 @@ import {
   CheckCircle2,
   Lock,
   Crosshair,
+  Tv,
+  ArrowRight,
 } from 'lucide-react';
 
 interface GameplanViewProps {
   gameplan: Gameplan;
+  scoutingReport: ScoutingReport;
   userTeam: Team;
   opponentTeam: Team;
   coach: CoachProfile;
   onUpdateGameplan: (updated: Gameplan) => void;
   onProceedToGameDay: () => void;
+  onOpenFilmRoom: () => void;
   onOpenSkillTree: () => void;
 }
 
 export const GameplanView: React.FC<GameplanViewProps> = ({
   gameplan,
+  scoutingReport,
   userTeam,
   opponentTeam,
   coach,
   onUpdateGameplan,
   onProceedToGameDay,
+  onOpenFilmRoom,
   onOpenSkillTree,
 }) => {
+  const [subRuleLimitNotice, setSubRuleLimitNotice] = useState<string | null>(null);
+  const maxSubRules = getMaxActiveSubRules(coach.skills);
+
   const getMaxSlots = () => {
     if (coach.skills['prep_t5']) return 5;
     if (coach.skills['prep_t4']) return 4;
@@ -188,6 +198,16 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
 
   const toggleSubRule = (ruleId: string) => {
     const isCurrentlyActive = activeRuleIds.includes(ruleId);
+    if (!isCurrentlyActive && activeRuleIds.length >= maxSubRules) {
+      setSubRuleLimitNotice(
+        `Maximum ${maxSubRules} tactical sub-package rules can be active at once. Deactivate an active rule first${
+          maxSubRules < 3 ? ' (or unlock Tactics Tier 4 in the Skill Tree for 3 slots).' : '.'
+        }`
+      );
+      return;
+    }
+
+    setSubRuleLimitNotice(null);
     const updatedIds = isCurrentlyActive
       ? activeRuleIds.filter(id => id !== ruleId)
       : [...activeRuleIds, ruleId];
@@ -200,10 +220,16 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
 
   const applyThreatMitigation = (threat: OpponentThreat) => {
     const { enableRuleId, ...gpPatch } = threat.applyPatch;
-    const updatedRules =
-      enableRuleId && !activeRuleIds.includes(enableRuleId)
-        ? [...activeRuleIds, enableRuleId]
-        : activeRuleIds;
+    let updatedRules = activeRuleIds;
+    if (enableRuleId && !activeRuleIds.includes(enableRuleId)) {
+      if (activeRuleIds.length >= maxSubRules) {
+        // Swap out the oldest rule to respect the hard cap
+        updatedRules = [...activeRuleIds.slice(1), enableRuleId];
+      } else {
+        updatedRules = [...activeRuleIds, enableRuleId];
+      }
+    }
+    setSubRuleLimitNotice(null);
     onUpdateGameplan({
       ...gameplan,
       ...gpPatch,
@@ -241,10 +267,16 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
 
   const currentOffPb = MADDEN_OFFENSIVE_PLAYBOOKS.find(p => p.id === gameplan.offensivePlaybookId) || MADDEN_OFFENSIVE_PLAYBOOKS[0];
   const currentDefPb = MADDEN_DEFENSIVE_PLAYBOOKS.find(p => p.id === gameplan.defensivePlaybookId) || MADDEN_DEFENSIVE_PLAYBOOKS[0];
+  const playbookCoreEligibleRoles = useMemo(
+    () => getEligibleReceiverRoles(currentOffPb.primaryPersonnel),
+    [currentOffPb.primaryPersonnel]
+  );
   const installedCount = gameplan.installedPlays.length;
 
   const difficulty = coach.difficulty || 'Medium';
   const isEasy = difficulty === 'Easy';
+  const isMedium = difficulty === 'Medium';
+  const isHard = difficulty === 'Hard';
 
   const selectedOffFocus =
     gameplan.weeklyOffensiveFocus && currentOffPb.signaturePlays.includes(gameplan.weeklyOffensiveFocus)
@@ -344,6 +376,146 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               <Play className="w-4 h-4 fill-current" />
               <span>SIMULATE / PLAY WEEK</span>
             </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 00 // FILM ROOM INTELLIGENCE -> SCHEME AGAINST IT (TANDEM BRIEFING) */}
+      <div className="draft-panel overflow-hidden">
+        <div className="draft-band px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Tv className="w-4 h-4 text-[#1D4ED8]" />
+            <h3 className="font-heading text-sm font-bold uppercase text-[#14171A]">
+              00 // Film Room Intel Briefing — Scheme Against {opponentTeam.abbreviation}
+            </h3>
+            <span className="font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]">
+              SCOUTING TIER {scoutingReport.scoutingTierUnlocked} / 5
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenFilmRoom}
+            className="font-heading text-xs font-bold uppercase text-[#1D4ED8] hover:text-[#14171A] flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <span>Open Full Film Room</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
+          {/* Tier 1: Tendencies & Front */}
+          <div className="draft-subpanel p-3 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-tech text-[10px] font-bold uppercase text-[#1D4ED8]">T1 // Tape Tendencies</span>
+              <span className="font-tech text-[10px] font-bold text-[#14171A]">
+                {scoutingReport.overallRunPassSplit.run}% RUN / {scoutingReport.overallRunPassSplit.pass}% PASS
+              </span>
+            </div>
+            <div className="text-[#14171A] font-semibold">
+              Offense: <span className="font-bold">{scoutingReport.baseOffensivePhilosophy}</span>
+            </div>
+            <div className="text-[#4E565E]">
+              Defense: <strong className="text-[#14171A]">{scoutingReport.baseDefensiveFront}</strong>
+              {scoutingReport.topFormations[0] ? ` • Top Look: ${scoutingReport.topFormations[0].formation}` : ''}
+            </div>
+            {isEasy && (
+              <div className="pt-1.5 border-t border-[#D6DDD3] font-tech text-[10px] text-[#15803D]">
+                <strong>SCHEME TIP:</strong>{' '}
+                {scoutingReport.overallRunPassSplit.pass >= 58
+                  ? 'Pass-heavy opponent — favor Cover 4 / Cover 2 Zone or Bracket WR1.'
+                  : 'Run-leaning opponent — consider Stop-the-Run Box Focus or Cover 3 Sky.'}
+              </div>
+            )}
+            {isMedium && (
+              <div className="pt-1.5 border-t border-[#D6DDD3] font-tech text-[10px] text-[#4E565E]">
+                Match your coverage shell and box focus to their {scoutingReport.overallRunPassSplit.pass >= 58 ? 'pass-heavy' : 'run-balanced'} split.
+              </div>
+            )}
+          </div>
+
+          {/* Tier 2 & 3: Blitz & Top Weapon */}
+          <div className="draft-subpanel p-3 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-tech text-[10px] font-bold uppercase text-[#C81E35]">T2–T3 // Pressure &amp; Targets</span>
+              <span className="font-tech text-[10px] font-bold text-[#4E565E]">
+                {scoutingReport.scoutingTierUnlocked >= 2 ? 'UNLOCKED' : 'LOCKED'}
+              </span>
+            </div>
+            {scoutingReport.scoutingTierUnlocked >= 2 ? (
+              <>
+                <div className="text-[#14171A] font-semibold">
+                  Blitz Rate: <span className="font-bold">{scoutingReport.defensiveBlitzTendency.standardBlitzRate}%</span> Base /{' '}
+                  <span className="font-bold text-[#C81E35]">{scoutingReport.defensiveBlitzTendency.thirdDownBlitzRate}%</span> on 3rd Down
+                </div>
+                {scoutingReport.scoutingTierUnlocked >= 3 && scoutingReport.targetDistribution[0] ? (
+                  <div className="text-[#4E565E]">
+                    Primary Target: <strong className="text-[#14171A]">{scoutingReport.targetDistribution[0].playerName}</strong> ({scoutingReport.targetDistribution[0].targetSharePercent}% share)
+                  </div>
+                ) : (
+                  <div className="font-tech text-[10px] text-[#737D87] flex items-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    <span>Unlock Scouting Tier 3 for target distribution.</span>
+                  </div>
+                )}
+                {isEasy && (
+                  <div className="pt-1.5 border-t border-[#D6DDD3] font-tech text-[10px] text-[#15803D]">
+                    <strong>SCHEME TIP:</strong>{' '}
+                    {scoutingReport.defensiveBlitzTendency.thirdDownBlitzRate >= 42
+                      ? 'High 3rd-down blitz — Quick West Coast or Condensed pass-pro beats pressure.'
+                      : 'Moderate blitz — balanced dropbacks and play-action have time to develop.'}
+                  </div>
+                )}
+                {isMedium && (
+                  <div className="pt-1.5 border-t border-[#D6DDD3] font-tech text-[10px] text-[#4E565E]">
+                    Watch their 3rd-down pressure frequency when setting protection &amp; sub-rules.
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="text-[#737D87] font-tech text-[11px] py-2">
+                Upgrade Film Study to Tier 2 in the Coach Skill Tree to unlock situational blitz &amp; down splits.
+              </div>
+            )}
+          </div>
+
+          {/* Tier 4 & 5: Play Tells & Exploits */}
+          <div className="draft-subpanel p-3 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-tech text-[10px] font-bold uppercase text-[#B45309]">T4–T5 // Tells &amp; Exploits</span>
+              <span className="font-tech text-[10px] font-bold text-[#4E565E]">
+                {scoutingReport.scoutingTierUnlocked >= 4 ? 'UNLOCKED' : 'LOCKED'}
+              </span>
+            </div>
+            {scoutingReport.scoutingTierUnlocked >= 4 ? (
+              <>
+                {scoutingReport.favoredPlays[0] && (
+                  <div className="text-[#14171A] font-semibold">
+                    Favored Call: <span className="font-bold">{scoutingReport.favoredPlays[0].playName}</span> ({scoutingReport.favoredPlays[0].situation})
+                  </div>
+                )}
+                {scoutingReport.scoutingTierUnlocked >= 5 && scoutingReport.weaknesses[0] ? (
+                  <div className="text-[#4E565E]">
+                    Exploit: <strong className="text-[#C81E35]">{scoutingReport.weaknesses[0].title}</strong>
+                  </div>
+                ) : (
+                  <div className="font-tech text-[10px] text-[#737D87] flex items-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    <span>Unlock Scouting Tier 5 for Exploit Radar.</span>
+                  </div>
+                )}
+                {isEasy && scoutingReport.weaknesses[0] && scoutingReport.scoutingTierUnlocked >= 5 && (
+                  <div className="pt-1.5 border-t border-[#D6DDD3] font-tech text-[10px] text-[#15803D]">
+                    <strong>COUNTER:</strong> {scoutingReport.weaknesses[0].recommendedCounter}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="text-[#737D87] font-tech text-[11px] py-2">
+                {isHard
+                  ? 'Raw Film Room telemetry only on Hard difficulty. Advance Film Study to Tier 4–5 for play tells and exploit radar.'
+                  : 'Advance Film Study to Tier 4–5 over your coaching career to uncover exact play tells and weekly counter installs.'}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -679,10 +851,15 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         <div className="p-5 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="draft-subpanel p-3.5 space-y-2">
-              <label className="font-heading text-xs font-bold uppercase text-[#14171A] flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                <span>Offensive Personnel</span>
-              </label>
+              <div className="flex items-center justify-between gap-1.5">
+                <label className="font-heading text-xs font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  <span>Weekly Base Personnel</span>
+                </label>
+                <span className="font-tech text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/40">
+                  ~65% BASE
+                </span>
+              </div>
               <select
                 value={gameplan.personnelPackage || '11 Personnel (1 TE, 1 RB, 3 WR)'}
                 onChange={(e) => handleStrategyChange('personnelPackage', e.target.value as PersonnelPackage)}
@@ -696,7 +873,8 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 <option value="10 Personnel (0 TE, 1 RB, 4 WR)">10 Personnel (0 TE, 1 RB, 4 WR)</option>
               </select>
               <p className="font-tech text-[10px] text-[#4E565E] leading-tight">
-                Controls which skill players are on the field—and what defensive package (Base/Nickel/Dime) responds.
+                Primary base grouping for this week (~65% of snaps). Your season playbook still anchors ~35% of snaps in{' '}
+                <strong className="text-[#14171A]">{currentOffPb.primaryPersonnel.split(' ')[0]} Pers.</strong> &amp; situational sets.
               </p>
             </div>
 
@@ -798,46 +976,129 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 />
                 <div>
                   <div className="font-heading text-xs font-bold uppercase text-[#14171A]">Stop-the-Run Box Focus</div>
-                  <div className="font-tech text-[10px] text-[#4E565E]">+3.2 run-fit leverage on early downs.</div>
+                  <div className="font-tech text-[10px] text-[#4E565E]">
+                    {isEasy
+                      ? '+3.2 run-fit leverage on early downs (slightly lighter deep pass support).'
+                      : 'Commits an extra defender toward early-down run fits.'}
+                  </div>
                 </div>
               </label>
             </div>
           </div>
 
-          {/* Sub-Strategy Matchup Rules */}
-          <div className="space-y-2.5 pt-2 border-t border-[#C8D0C5]">
-            <div className="font-heading text-xs font-bold text-[#4E565E] uppercase tracking-wider flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
-              <span>Tactical Matchup &amp; Sub-Package Rules</span>
+          {/* Sub-Strategy Matchup Rules (Risk/Reward + Cap + Difficulty-Scaled Intel) */}
+          <div className="space-y-3 pt-3 border-t border-[#C8D0C5]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-heading text-xs font-bold text-[#14171A] uppercase tracking-wider flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  <span>Tactical Matchup &amp; Sub-Package Rules</span>
+                </span>
+                <span
+                  className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] border ${
+                    activeRuleIds.length >= maxSubRules
+                      ? 'bg-[#C81E35]/10 text-[#C81E35] border-[#C81E35]'
+                      : 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]'
+                  }`}
+                >
+                  ACTIVE: {activeRuleIds.length} / {maxSubRules} MAX
+                </span>
+              </div>
+
+              <span className="font-tech text-[10px] font-bold uppercase text-[#4E565E]">
+                {isEasy
+                  ? 'EASY INTEL: FULL PRO / CON BREAKDOWN'
+                  : isMedium
+                    ? 'MEDIUM INTEL: PARTIAL RISK HINTS'
+                    : 'HARD MODE: NO PRO / CON HINTS (ALL RISKS ACTIVE)'}
+              </span>
             </div>
+
+            {subRuleLimitNotice && (
+              <div className="p-2.5 rounded-[2px] border border-[#C81E35] bg-[#C81E35]/8 font-tech text-[11px] font-bold text-[#C81E35] flex items-center justify-between gap-2">
+                <span>{subRuleLimitNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setSubRuleLimitNotice(null)}
+                  className="text-[10px] underline cursor-pointer shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {DEFAULT_SUB_STRATEGY_RULES.map(rule => {
                 const isActive = activeRuleIds.includes(rule.id);
+                const isAtCap = !isActive && activeRuleIds.length >= maxSubRules;
                 return (
                   <div
                     key={rule.id}
                     onClick={() => toggleSubRule(rule.id)}
-                    className={`p-3.5 rounded-[2px] border-[1.5px] cursor-pointer transition-all ${
+                    className={`p-3.5 rounded-[2px] border-[1.5px] transition-all space-y-1.5 ${
                       isActive
-                        ? 'bg-[#1D4ED8]/8 border-[#1D4ED8] shadow-[2px_2px_0_rgba(29,78,216,0.2)]'
-                        : 'bg-[#FAFBF9] border-[#C8D0C5] hover:border-[#1C2127]'
+                        ? 'bg-[#1D4ED8]/8 border-[#1D4ED8] shadow-[2px_2px_0_rgba(29,78,216,0.2)] cursor-pointer'
+                        : isAtCap
+                          ? 'bg-[#F2F4F0] border-[#D6DDD3] opacity-65 cursor-not-allowed'
+                          : 'bg-[#FAFBF9] border-[#C8D0C5] hover:border-[#1C2127] cursor-pointer'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-1 gap-2">
-                      <span className="font-heading font-bold text-sm uppercase text-[#14171A]">{rule.name}</span>
-                      <span className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] shrink-0 ${
-                        isActive ? 'bg-[#1D4ED8] text-[#FAFBF9]' : 'bg-[#E7EBE4] text-[#4E565E]'
-                      }`}>
-                        {isActive ? '[ACTIVE]' : 'OFF'}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`font-tech text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[2px] ${
+                            rule.side === 'Offense'
+                              ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/40'
+                              : 'bg-[#C81E35]/10 text-[#C81E35] border border-[#C81E35]/40'
+                          }`}
+                        >
+                          {rule.side}
+                        </span>
+                        <span className="font-heading font-bold text-sm uppercase text-[#14171A]">{rule.name}</span>
+                      </div>
+                      <span
+                        className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] shrink-0 ${
+                          isActive
+                            ? 'bg-[#1D4ED8] text-[#FAFBF9]'
+                            : isAtCap
+                              ? 'bg-[#E7EBE4] text-[#737D87]'
+                              : 'bg-[#E7EBE4] text-[#4E565E]'
+                        }`}
+                      >
+                        {isActive ? '[ACTIVE]' : isAtCap ? 'LIMIT' : 'OFF'}
                       </span>
                     </div>
+
                     <div className="font-tech text-[11px] text-[#4E565E]">
                       <span className="font-bold text-[#14171A]">TRIGGER:</span> {rule.triggerCondition}
                     </div>
-                    <div className="text-xs text-[#1D4ED8] font-semibold mt-1">
+                    <div className="text-xs text-[#14171A] leading-snug">
                       {rule.tacticalAction}
                     </div>
+
+                    {/* EASY: Full Pro + Con Trade-Off Teaching Breakdown */}
+                    {isEasy && (
+                      <div className="pt-2 border-t border-[#D6DDD3] space-y-1 font-tech text-[10px]">
+                        <div className="text-[#15803D]">
+                          <strong>PRO:</strong> {rule.proDetail}
+                        </div>
+                        <div className="text-[#C81E35]">
+                          <strong>RISK:</strong> {rule.conDetail}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* MEDIUM: Partial Strategic Hint Only */}
+                    {isMedium && (
+                      <div className="pt-2 border-t border-[#D6DDD3] flex items-start justify-between gap-2 font-tech text-[10px]">
+                        <span className="text-[#4E565E] leading-snug">{rule.mediumHint}</span>
+                        <span className="px-1.5 py-0.5 rounded-[2px] bg-[#B45309]/10 text-[#B45309] border border-[#B45309]/40 font-bold shrink-0">
+                          RISK: {rule.riskArea}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* HARD: Zero hints shown — pure football knowledge test! */}
                   </div>
                 );
               })}
@@ -1018,139 +1279,199 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               </div>
 
               {/* WR2 */}
-              <div className={eligibleRoles.includes('WR2') ? '' : 'opacity-45'}>
-                <div className="flex items-center justify-between text-xs mb-1 gap-2">
-                  <div>
-                    <span className="font-heading font-bold uppercase text-[#14171A]">WR2: {wr2.name}</span>
-                    {!eligibleRoles.includes('WR2') && (
-                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#C81E35]/10 text-[#C81E35] border border-[#C81E35]">
-                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
-                      </span>
-                    )}
-                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
-                      {formatHeight(wr2.heightInches)}, {wr2.attributes.speed} SPD / {wr2.attributes.routeRunning} RTE
-                    </span>
+              {(() => {
+                const inBase = eligibleRoles.includes('WR2');
+                const inPbCore = !inBase && playbookCoreEligibleRoles.includes('WR2');
+                const canTarget = inBase || inPbCore;
+                return (
+                  <div className={canTarget ? '' : 'opacity-45'}>
+                    <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                      <div>
+                        <span className="font-heading font-bold uppercase text-[#14171A]">WR2: {wr2.name}</span>
+                        {inPbCore && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/50">
+                            PLAYBOOK SUB (~35%)
+                          </span>
+                        )}
+                        {!canTarget && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#C81E35]/10 text-[#C81E35] border border-[#C81E35]">
+                            OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
+                          </span>
+                        )}
+                        <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
+                          {formatHeight(wr2.heightInches)}, {wr2.attributes.speed} SPD / {wr2.attributes.routeRunning} RTE
+                        </span>
+                      </div>
+                      <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr2Share}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="5"
+                      max="35"
+                      disabled={!canTarget}
+                      value={wr2Share}
+                      onChange={(e) => updateTouchTargets({ wr2Share: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                    />
                   </div>
-                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr2Share}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="5"
-                  max="35"
-                  disabled={!eligibleRoles.includes('WR2')}
-                  value={wr2Share}
-                  onChange={(e) => updateTouchTargets({ wr2Share: Number(e.target.value) })}
-                  className="w-full cursor-pointer"
-                />
-              </div>
+                );
+              })()}
 
               {/* WR3 */}
-              <div className={eligibleRoles.includes('WR3') ? '' : 'opacity-45'}>
-                <div className="flex items-center justify-between text-xs mb-1 gap-2">
-                  <div>
-                    <span className="font-heading font-bold uppercase text-[#14171A]">WR3: {wr3.name}</span>
-                    {!eligibleRoles.includes('WR3') && (
-                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
-                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
-                      </span>
-                    )}
-                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
-                      {formatHeight(wr3.heightInches)}, {wr3.attributes.speed} SPD / {wr3.attributes.routeRunning} RTE
-                    </span>
+              {(() => {
+                const inBase = eligibleRoles.includes('WR3');
+                const inPbCore = !inBase && playbookCoreEligibleRoles.includes('WR3');
+                const canTarget = inBase || inPbCore;
+                return (
+                  <div className={canTarget ? '' : 'opacity-45'}>
+                    <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                      <div>
+                        <span className="font-heading font-bold uppercase text-[#14171A]">WR3: {wr3.name}</span>
+                        {inPbCore && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/50">
+                            PLAYBOOK SUB (~35%)
+                          </span>
+                        )}
+                        {!canTarget && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
+                            OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
+                          </span>
+                        )}
+                        <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
+                          {formatHeight(wr3.heightInches)}, {wr3.attributes.speed} SPD / {wr3.attributes.routeRunning} RTE
+                        </span>
+                      </div>
+                      <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr3Share}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="35"
+                      disabled={!canTarget}
+                      value={wr3Share}
+                      onChange={(e) => updateTouchTargets({ wr3Share: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                    />
                   </div>
-                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr3Share}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="35"
-                  disabled={!eligibleRoles.includes('WR3')}
-                  value={wr3Share}
-                  onChange={(e) => updateTouchTargets({ wr3Share: Number(e.target.value) })}
-                  className="w-full cursor-pointer"
-                />
-              </div>
+                );
+              })()}
 
               {/* WR4 */}
-              <div className={eligibleRoles.includes('WR4') ? '' : 'opacity-45'}>
-                <div className="flex items-center justify-between text-xs mb-1 gap-2">
-                  <div>
-                    <span className="font-heading font-bold uppercase text-[#14171A]">WR4: {wr4.name}</span>
-                    {!eligibleRoles.includes('WR4') && (
-                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
-                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
-                      </span>
-                    )}
-                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
-                      {formatHeight(wr4.heightInches)}, {wr4.attributes.speed} SPD / {wr4.attributes.routeRunning} RTE
-                    </span>
+              {(() => {
+                const inBase = eligibleRoles.includes('WR4');
+                const inPbCore = !inBase && playbookCoreEligibleRoles.includes('WR4');
+                const canTarget = inBase || inPbCore;
+                return (
+                  <div className={canTarget ? '' : 'opacity-45'}>
+                    <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                      <div>
+                        <span className="font-heading font-bold uppercase text-[#14171A]">WR4: {wr4.name}</span>
+                        {inPbCore && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/50">
+                            PLAYBOOK SUB (~35%)
+                          </span>
+                        )}
+                        {!canTarget && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
+                            OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
+                          </span>
+                        )}
+                        <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
+                          {formatHeight(wr4.heightInches)}, {wr4.attributes.speed} SPD / {wr4.attributes.routeRunning} RTE
+                        </span>
+                      </div>
+                      <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr4Share}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="30"
+                      disabled={!canTarget}
+                      value={wr4Share}
+                      onChange={(e) => updateTouchTargets({ wr4Share: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                    />
                   </div>
-                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{wr4Share}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="30"
-                  disabled={!eligibleRoles.includes('WR4')}
-                  value={wr4Share}
-                  onChange={(e) => updateTouchTargets({ wr4Share: Number(e.target.value) })}
-                  className="w-full cursor-pointer"
-                />
-              </div>
+                );
+              })()}
 
               {/* TE1 */}
-              <div className={eligibleRoles.includes('TE1') ? '' : 'opacity-45'}>
-                <div className="flex items-center justify-between text-xs mb-1 gap-2">
-                  <div>
-                    <span className="font-heading font-bold uppercase text-[#14171A]">TE1: {te1.name}</span>
-                    {!eligibleRoles.includes('TE1') && (
-                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#C81E35]/10 text-[#C81E35] border border-[#C81E35]">
-                        OFF FIELD (10 PERS)
-                      </span>
-                    )}
-                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
-                      {formatHeight(te1.heightInches)}, {te1.attributes.speed} SPD / {te1.attributes.routeRunning} RTE
-                    </span>
+              {(() => {
+                const inBase = eligibleRoles.includes('TE1');
+                const inPbCore = !inBase && playbookCoreEligibleRoles.includes('TE1');
+                const canTarget = inBase || inPbCore;
+                return (
+                  <div className={canTarget ? '' : 'opacity-45'}>
+                    <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                      <div>
+                        <span className="font-heading font-bold uppercase text-[#14171A]">TE1: {te1.name}</span>
+                        {inPbCore && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/50">
+                            PLAYBOOK SUB (~35%)
+                          </span>
+                        )}
+                        {!canTarget && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#C81E35]/10 text-[#C81E35] border border-[#C81E35]">
+                            OFF FIELD (10 PERS)
+                          </span>
+                        )}
+                        <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
+                          {formatHeight(te1.heightInches)}, {te1.attributes.speed} SPD / {te1.attributes.routeRunning} RTE
+                        </span>
+                      </div>
+                      <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{te1Share}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="5"
+                      max="35"
+                      disabled={!canTarget}
+                      value={te1Share}
+                      onChange={(e) => updateTouchTargets({ te1Share: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                    />
                   </div>
-                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{te1Share}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="5"
-                  max="35"
-                  disabled={!eligibleRoles.includes('TE1')}
-                  value={te1Share}
-                  onChange={(e) => updateTouchTargets({ te1Share: Number(e.target.value) })}
-                  className="w-full cursor-pointer"
-                />
-              </div>
+                );
+              })()}
 
               {/* TE2 */}
-              <div className={eligibleRoles.includes('TE2') ? '' : 'opacity-45'}>
-                <div className="flex items-center justify-between text-xs mb-1 gap-2">
-                  <div>
-                    <span className="font-heading font-bold uppercase text-[#14171A]">TE2: {te2.name}</span>
-                    {!eligibleRoles.includes('TE2') && (
-                      <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
-                        OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
-                      </span>
-                    )}
-                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
-                      {formatHeight(te2.heightInches)}, {te2.attributes.speed} SPD / {te2.attributes.routeRunning} RTE
-                    </span>
+              {(() => {
+                const inBase = eligibleRoles.includes('TE2');
+                const inPbCore = !inBase && playbookCoreEligibleRoles.includes('TE2');
+                const canTarget = inBase || inPbCore;
+                return (
+                  <div className={canTarget ? '' : 'opacity-45'}>
+                    <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                      <div>
+                        <span className="font-heading font-bold uppercase text-[#14171A]">TE2: {te2.name}</span>
+                        {inPbCore && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/50">
+                            PLAYBOOK SUB (~35%)
+                          </span>
+                        )}
+                        {!canTarget && (
+                          <span className="font-tech text-[9px] font-bold uppercase ml-1.5 px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
+                            OFF FIELD ({gameplan.personnelPackage.split(' ')[0]} PERS)
+                          </span>
+                        )}
+                        <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
+                          {formatHeight(te2.heightInches)}, {te2.attributes.speed} SPD / {te2.attributes.routeRunning} RTE
+                        </span>
+                      </div>
+                      <span className="font-tech font-bold text-[#14171A] shrink-0">{te2Share}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="40"
+                      disabled={!canTarget}
+                      value={te2Share}
+                      onChange={(e) => updateTouchTargets({ te2Share: Number(e.target.value) })}
+                      className="w-full cursor-pointer"
+                    />
                   </div>
-                  <span className="font-tech font-bold text-[#14171A] shrink-0">{te2Share}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="40"
-                  disabled={!eligibleRoles.includes('TE2')}
-                  value={te2Share}
-                  onChange={(e) => updateTouchTargets({ te2Share: Number(e.target.value) })}
-                  className="w-full cursor-pointer"
-                />
-              </div>
+                );
+              })()}
             </div>
 
             <div className="pt-3 border-t border-[#C8D0C5]">

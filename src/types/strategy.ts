@@ -20,10 +20,15 @@ export type TempoStrategy =
 export interface SubStrategyRule {
   id: string;
   name: string;
+  side: 'Offense' | 'Defense';
   category: 'Personnel & Tempo' | 'Pass Matchup' | 'Run & Trenches' | 'Pass Rush Stunt' | 'Coverage Matchup' | 'Backfield Split' | 'Personnel Trap';
   triggerCondition: string;
   tacticalAction: string;
   bonusDescription: string;
+  proDetail: string;
+  conDetail: string;
+  mediumHint: string;
+  riskArea: string;
   active: boolean;
   mismatchAdvantageRating: number;
 }

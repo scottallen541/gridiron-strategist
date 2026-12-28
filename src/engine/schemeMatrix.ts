@@ -2,6 +2,7 @@ import { Gameplan } from '../types/gameplan';
 import { Team } from '../types/team';
 import { GameDifficulty } from '../types/coach';
 import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
+import { MADDEN_OFFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
 
 export interface SchemeDiagnostic {
   id: string;
@@ -145,6 +146,40 @@ export function evaluateSchemeCoherence(gameplan: Gameplan, team: Team): SchemeM
       detail: 'Slowing the huddle to 4 seconds lets pass rushers catch their breath between every deep dropback.',
       impactSummary: '-2.5 passing rhythm',
     });
+  }
+
+  // Playbook Anchor: Weekly Base Personnel vs Season-Locked Playbook Identity
+  const installedOffPb = MADDEN_OFFENSIVE_PLAYBOOKS.find(p => p.id === gameplan.offensivePlaybookId);
+  if (installedOffPb && installedOffPb.id !== 'pb_custom') {
+    const pbIsHeavy = isHeavyPersonnelPkg(installedOffPb.primaryPersonnel);
+    const pbIsLight = isLightPersonnelPkg(installedOffPb.primaryPersonnel);
+    const extremeStretch =
+      (pbIsHeavy && pkg.startsWith('10 ')) ||
+      (pbIsLight && isJumboPersonnelPkg(pkg));
+
+    if (extremeStretch) {
+      offSeparationMod -= 1.8;
+      offRunMod -= 1.2;
+      diagnostics.push({
+        id: 'warn_playbook_personnel_stretch',
+        severity: 'warning',
+        side: 'Offense',
+        title: `Playbook Stretch: ${pkg.split(' ')[0]} Base inside ${installedOffPb.playbookName}`,
+        detail: `Your season playbook is anchored in ${installedOffPb.primaryPersonnel.split(' ')[0]} Personnel. Emphasizing ${pkg.split(' ')[0]} Personnel as your weekly base still rotates ~35% of snaps back to your core playbook sets and adds slight unfamiliarity friction.`,
+        impactSummary: '-1.8 pass rhythm, -1.2 run familiarity (35% core playbook blend)',
+      });
+    } else if (pkg === installedOffPb.primaryPersonnel) {
+      offSeparationMod += 0.8;
+      offRunMod += 0.8;
+      diagnostics.push({
+        id: 'syn_playbook_personnel_fit',
+        severity: 'synergy',
+        side: 'Offense',
+        title: `Playbook Continuity: ${pkg.split(' ')[0]} Core Mastery`,
+        detail: `Running ${pkg.split(' ')[0]} Personnel as your weekly base aligns directly with ${installedOffPb.playbookName}'s core installation.`,
+        impactSummary: '+0.8 pass & run execution familiarity',
+      });
+    }
   }
 
   // Synergy: Heavy Personnel + Condensed + Power Ground / Play Action

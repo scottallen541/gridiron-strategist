@@ -80,26 +80,37 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
             </div>
           </div>
 
-          {/* Coach Film Acumen Level Indicator */}
-          <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] p-3 flex items-center gap-4">
-            <div>
-              <div className="font-tech text-[10px] uppercase font-bold text-[#4E565E]">Scouting Depth</div>
-              <div className="font-heading text-base font-bold uppercase text-[#14171A] flex items-center gap-1.5">
-                <span className="text-[#1D4ED8]">Tier {unlockedTier}</span> of 5
+          {/* Coach Film Acumen & Tandem Gameplan CTA */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] p-3 flex items-center gap-3.5">
+              <div>
+                <div className="font-tech text-[10px] uppercase font-bold text-[#4E565E]">Scouting Depth</div>
+                <div className="font-heading text-base font-bold uppercase text-[#14171A] flex items-center gap-1.5">
+                  <span className="text-[#1D4ED8]">Tier {unlockedTier}</span> of 5
+                </div>
+                <div className="font-tech text-[10px] text-[#4E565E]">COACH RTG: {coach.skillRating}</div>
               </div>
-              <div className="font-tech text-[10px] text-[#4E565E]">COACH RTG: {coach.skillRating}</div>
+
+              {unlockedTier < 5 && (
+                <button
+                  type="button"
+                  onClick={onOpenSkillTree}
+                  className="bg-[#FAFBF9] hover:bg-[#E7EBE4] text-[#14171A] border border-[#1C2127] font-heading text-xs font-bold uppercase px-3 py-2 rounded-[2px] flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <span>Skill Tree</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
-            {unlockedTier < 5 && (
-              <button
-                type="button"
-                onClick={onOpenSkillTree}
-                className="bg-[#14171A] hover:bg-[#1D4ED8] text-[#FAFBF9] font-heading text-xs font-bold uppercase px-3 py-2 rounded-[2px] flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>Unlock Next Tier</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => onNavigateToGameplan()}
+              className="bg-[#1D4ED8] hover:bg-[#14171A] text-[#FAFBF9] font-display text-base font-bold tracking-wider uppercase px-4 py-3 rounded-[2px] shadow-[3px_3px_0_rgba(20,23,26,0.25)] flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <span>Scheme Against This in Gameplan</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
@@ -112,16 +123,16 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
               <button
                 key={tab.id}
                 onClick={() => setActiveFilmTab(tab.id as any)}
-                className={`flex items-center justify-between p-2.5 rounded-[2px] border text-left transition-all ${
+                className={`flex items-center justify-between p-2.5 rounded-[2px] border text-left transition-all cursor-pointer ${
                   isCurrent
                     ? 'bg-[#1D4ED8]/8 border-blue-500 text-[#14171A] shadow-md'
                     : isUnlocked
-                    ? 'bg-[#F2F4F0] hover:bg-[#F2F4F0] border-[#C8D0C5] text-[#14171A] hover:text-[#14171A]'
+                    ? 'bg-[#F2F4F0] hover:bg-[#E7EBE4] border-[#C8D0C5] text-[#14171A]'
                     : 'bg-[#FAFBF9] border-[#1C2127]/35 text-[#737D87] hover:border-[#C8D0C5]'
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <div className={`p-1.5 rounded-lg ${isCurrent ? 'bg-blue-600 text-[#FAFBF9]' : isUnlocked ? 'bg-[#E7EBE4] text-[#FAFBF9]' : 'bg-[#F2F4F0] text-slate-600'}`}>
+                  <div className={`p-1.5 rounded-[2px] ${isCurrent ? 'bg-[#1D4ED8] text-[#FAFBF9]' : isUnlocked ? 'bg-[#E7EBE4] text-[#14171A]' : 'bg-[#F2F4F0] text-[#737D87]'}`}>
                     {tab.icon}
                   </div>
                   <div>

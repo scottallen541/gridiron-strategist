@@ -9,7 +9,8 @@ import { INITIAL_FREE_AGENTS } from '../data/freeAgencyData';
 import { 
   MADDEN_OFFENSIVE_PLAYBOOKS, 
   MADDEN_DEFENSIVE_PLAYBOOKS, 
-  DEFAULT_SUB_STRATEGY_RULES 
+  DEFAULT_SUB_STRATEGY_RULES,
+  getMaxActiveSubRules
 } from '../data/maddenPlaybooks';
 import { PersonnelPackage, TempoStrategy } from '../types/strategy';
 import { TeamLogo, TeamWatermark } from './TeamLogo';
@@ -918,34 +919,78 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
           </div>
 
           {/* Sub-strategy rules */}
-          <div className="space-y-2 pt-2">
-            <h4 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">Active Tactical Sub-Rules:</h4>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {DEFAULT_SUB_STRATEGY_RULES.map(rule => {
-                const isActive = activeSubRules.includes(rule.id);
-                return (
-                  <div
-                    key={rule.id}
-                    onClick={() => {
-                      if (isActive) setActiveSubRules(activeSubRules.filter(id => id !== rule.id));
-                      else setActiveSubRules([...activeSubRules, rule.id]);
-                    }}
-                    className={`p-3.5 rounded-[2px] border cursor-pointer transition-all ${
-                      isActive ? 'bg-[#B45309]/8 border-amber-500 text-[#14171A]' : 'bg-[#F2F4F0] border-[#C8D0C5] text-[#4E565E]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between font-extrabold text-sm mb-1">
-                      <span>{rule.name}</span>
-                      <span className={`text-[10px] font-black px-2 py-0.5 rounded ${isActive ? 'bg-amber-500 text-slate-950' : 'bg-[#E7EBE4] text-[#4E565E]'}`}>
-                        {isActive ? 'ACTIVE' : 'INACTIVE'}
-                      </span>
-                    </div>
-                    <div className="text-xs text-[#14171A]">{rule.tacticalAction}</div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          {(() => {
+            const maxSubRules = getMaxActiveSubRules(coach.skills);
+            const difficulty = coach.difficulty || 'Medium';
+            const atLimit = activeSubRules.length >= maxSubRules;
+            return (
+              <div className="space-y-2 pt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-bold text-[#4E565E] uppercase tracking-wider">
+                    Active Tactical Sub-Rules (Risk / Reward):
+                  </h4>
+                  <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-[2px] border ${
+                    atLimit
+                      ? 'bg-[#B45309]/10 text-[#B45309] border-[#B45309]/40'
+                      : 'bg-[#F2F4F0] text-[#4E565E] border-[#C8D0C5]'
+                  }`}>
+                    ACTIVE: {activeSubRules.length} / {maxSubRules} MAX
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {DEFAULT_SUB_STRATEGY_RULES.map(rule => {
+                    const isActive = activeSubRules.includes(rule.id);
+                    const disabled = !isActive && atLimit;
+                    return (
+                      <div
+                        key={rule.id}
+                        onClick={() => {
+                          if (isActive) {
+                            setActiveSubRules(activeSubRules.filter(id => id !== rule.id));
+                          } else if (activeSubRules.length < maxSubRules) {
+                            setActiveSubRules([...activeSubRules, rule.id]);
+                          }
+                        }}
+                        className={`p-3.5 rounded-[2px] border transition-all ${
+                          isActive
+                            ? 'bg-[#B45309]/8 border-amber-500 text-[#14171A] cursor-pointer'
+                            : disabled
+                            ? 'bg-[#F2F4F0]/60 border-[#C8D0C5] text-[#4E565E]/70 opacity-65 cursor-not-allowed'
+                            : 'bg-[#F2F4F0] border-[#C8D0C5] text-[#4E565E] cursor-pointer hover:border-[#1C2127]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between font-extrabold text-sm mb-1">
+                          <span>{rule.name}</span>
+                          <span className={`text-[10px] font-black px-2 py-0.5 rounded ${
+                            isActive
+                              ? 'bg-amber-500 text-slate-950'
+                              : disabled
+                              ? 'bg-[#E7EBE4] text-[#4E565E]'
+                              : 'bg-[#E7EBE4] text-[#4E565E]'
+                          }`}>
+                            {isActive ? 'ACTIVE' : disabled ? 'LIMIT' : 'INACTIVE'}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[#14171A]">{rule.tacticalAction}</div>
+                        {difficulty === 'Easy' && (
+                          <div className="mt-2 space-y-1 text-[10px] font-mono">
+                            <div className="text-[#15803D]">PRO: {rule.proDetail}</div>
+                            <div className="text-[#C81E35]">RISK: {rule.conDetail}</div>
+                          </div>
+                        )}
+                        {difficulty === 'Medium' && (
+                          <div className="mt-2 flex items-center justify-between gap-2 text-[10px] font-mono">
+                            <span className="text-[#4E565E]">{rule.mediumHint}</span>
+                            <span className="shrink-0 text-[#B45309] font-bold">RISK: {rule.riskArea}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Finalize Button */}
           <div className="pt-6 border-t border-[#1C2127] flex justify-between items-center">
