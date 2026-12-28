@@ -142,6 +142,22 @@ export interface ScheduledGame {
   weather: 'Dome' | 'Clear 72°F' | 'Rain 54°F' | 'Windy 42°F' | 'Snow 28°F';
 }
 
+export interface PlayerWeeklyXpUpdate {
+  playerId: string;
+  playerName: string;
+  position: string;
+  age: number;
+  devTrait: 'Normal' | 'Star' | 'Superstar' | 'X-Factor';
+  statSummary: string;
+  xpEarned: number;
+  oldXp: number;
+  newXp: number;
+  xpToNextUpgrade: number;
+  upgradePointsEarned: number;
+  totalUpgradePoints: number;
+  bonusTags: string[];
+}
+
 export interface CoachXpDebrief {
   baseXp: number;
   resultBonus: number; // +300 for win

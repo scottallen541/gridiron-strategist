@@ -12,6 +12,7 @@ import { generateDraftClass, generateInitialDraftPicks } from './engine/draftEng
 import { generateLeagueSchedule, simulateLeagueWeek } from './engine/seasonEngine';
 import { generateScoutingReport } from './engine/scoutingEngine';
 import { SimResult, HalftimeState } from './engine/simulationEngine';
+import { deriveDevTrait, calculateXpToNextUpgrade } from './engine/progressionEngine';
 
 // Components
 import { Header } from './components/Header';
@@ -348,6 +349,11 @@ export const App: React.FC = () => {
         fgMade: 0,
         fgAtt: 0,
       },
+      devTrait: deriveDevTrait(prospect.overall, prospect.potential, prospect.age),
+      xp: 0,
+      xpToNextUpgrade: calculateXpToNextUpgrade(prospect.age, prospect.overall, prospect.potential),
+      upgradePoints: 0,
+      recentGains: [],
     };
 
     setAllTeams(prev =>
@@ -697,6 +703,7 @@ export const App: React.FC = () => {
         onSelectTab={setActiveTab}
         unlockedScoutingTier={scoutingReport.scoutingTierUnlocked}
         availableSkillPoints={coach.skillPoints}
+        pendingPlayerUpgrades={userTeam.roster.reduce((sum, p) => sum + (p.upgradePoints ?? 0), 0)}
         isGameplanReady={gameplan.gameplanReadinessScore >= 70}
       />
 
@@ -764,12 +771,16 @@ export const App: React.FC = () => {
             onGameCompleted={handleGameCompleted}
             onAdvanceWeek={handleAdvanceWeek}
             onOpenSkillTree={() => setActiveTab('coachTree')}
+            onOpenRoster={() => setActiveTab('roster')}
           />
         )}
 
         {activeTab === 'roster' && (
           <RosterView
             team={userTeam}
+            gameplan={gameplan}
+            coach={coach}
+            currentWeek={currentWeek}
             onUpdateRoster={(updatedRoster) => {
               setAllTeams(prev =>
                 prev.map(t => (t.id === userTeam.id ? { ...t, roster: updatedRoster } : t))

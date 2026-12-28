@@ -30,6 +30,7 @@ import {
   Swords,
   Shield,
   Timer,
+  TrendingUp,
 } from 'lucide-react';
 
 interface GameDayViewProps {
@@ -44,6 +45,7 @@ interface GameDayViewProps {
   onGameCompleted: (simResult: SimResult) => void;
   onAdvanceWeek: () => void;
   onOpenSkillTree: () => void;
+  onOpenRoster?: () => void;
 }
 
 type SimPhase = 'first_half' | 'halftime' | 'second_half' | 'final';
@@ -68,6 +70,7 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
   onGameCompleted,
   onAdvanceWeek,
   onOpenSkillTree,
+  onOpenRoster,
 }) => {
   const [halftimeState, setHalftimeState] = useState<HalftimeState | null>(savedHalftimeState);
   const [simResult, setSimResult] = useState<SimResult | null>(completedResult);
@@ -865,6 +868,127 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
               ))}
             </div>
           </div>
+
+          {/* WEEKLY PLAYER PROGRESSION & XP REPORT */}
+          {simResult.playerXpUpdates && simResult.playerXpUpdates.length > 0 && (() => {
+            const totalPendingUpgrades = userTeam.roster.reduce(
+              (sum, p) => sum + (p.upgradePoints ?? 0),
+              0
+            );
+            const playersUnlockedThisWeek = simResult.playerXpUpdates.filter(
+              u => u.upgradePointsEarned > 0
+            ).length;
+            const topUpdates = simResult.playerXpUpdates.slice(0, 8);
+
+            return (
+              <div className="draft-subpanel border-[#15803D] p-5 space-y-4 relative z-10">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-[2px] bg-[#15803D] text-[#FAFBF9] flex items-center justify-center shrink-0">
+                      <TrendingUp className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="font-tech text-[10px] uppercase font-bold text-[#15803D]">
+                        Weekly Player Development // Stat-Based XP
+                      </div>
+                      <div className="font-display text-2xl font-bold text-[#14171A] leading-tight flex items-center gap-2 flex-wrap">
+                        <span>TOP WEEKLY PLAYER XP EARNERS</span>
+                        {playersUnlockedThisWeek > 0 && (
+                          <span className="font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] bg-[#15803D] text-[#FAFBF9]">
+                            {playersUnlockedThisWeek} NEW UPGRADE{playersUnlockedThisWeek === 1 ? '' : 'S'} UNLOCKED!
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {onOpenRoster && (
+                    <button
+                      type="button"
+                      onClick={onOpenRoster}
+                      className={`font-heading text-xs font-bold uppercase px-4 py-2 rounded-[2px] transition-colors flex items-center gap-1.5 cursor-pointer ${
+                        totalPendingUpgrades > 0
+                          ? 'bg-[#15803D] hover:bg-[#14171A] text-[#FAFBF9]'
+                          : 'bg-[#FAFBF9] hover:bg-[#14171A] hover:text-[#FAFBF9] text-[#14171A] border border-[#1C2127]'
+                      }`}
+                    >
+                      <TrendingUp className="w-3.5 h-3.5" />
+                      <span>
+                        {totalPendingUpgrades > 0
+                          ? `Develop Players in Roster (${totalPendingUpgrades} Ready)`
+                          : 'View Player Development in Roster'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {topUpdates.map(u => {
+                    const pct = Math.min(100, Math.round((u.newXp / Math.max(1, u.xpToNextUpgrade)) * 100));
+                    return (
+                      <div
+                        key={u.playerId}
+                        className={`rounded-[2px] border p-3 space-y-1.5 ${
+                          u.upgradePointsEarned > 0
+                            ? 'bg-[#15803D]/[0.06] border-[#15803D]'
+                            : 'bg-[#FAFBF9] border-[#C8D0C5]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-tech text-[10px] font-bold text-[#1D4ED8]">{u.position}</span>
+                              <span className="font-bold text-xs text-[#14171A]">{u.playerName}</span>
+                              <span className="font-tech text-[9px] font-bold px-1 py-0.2 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
+                                {u.devTrait.toUpperCase()}
+                              </span>
+                            </div>
+                            <div className="font-tech text-[10px] text-[#4E565E] mt-0.5">
+                              {u.statSummary}
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <div className="font-tech text-xs font-bold text-[#15803D]">+{u.xpEarned} XP</div>
+                            {u.upgradePointsEarned > 0 && (
+                              <span className="inline-block font-tech text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] bg-[#15803D] text-[#FAFBF9] mt-0.5">
+                                +{u.upgradePointsEarned} UPGRADE PT
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 bg-[#E7EBE4] rounded-[1px] overflow-hidden border border-[#C8D0C5]">
+                            <div
+                              className={`h-full ${u.totalUpgradePoints > 0 ? 'bg-[#15803D]' : 'bg-[#1D4ED8]'}`}
+                              style={{ width: `${u.totalUpgradePoints > 0 ? 100 : pct}%` }}
+                            />
+                          </div>
+                          <span className="font-tech text-[9px] text-[#4E565E] shrink-0">
+                            {u.newXp}/{u.xpToNextUpgrade}
+                          </span>
+                        </div>
+
+                        {u.bonusTags.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {u.bonusTags.map((tag, i) => (
+                              <span
+                                key={i}
+                                className="font-tech text-[9px] font-bold px-1.5 py-0.2 rounded-[2px] bg-[#F2F4F0] text-[#4E565E] border border-[#C8D0C5]"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="pt-1 flex justify-end relative z-10">
             <button

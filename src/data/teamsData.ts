@@ -1,5 +1,6 @@
 import { Team } from '../types/team';
 import { Player, Position, PlayerAttributes } from '../types/player';
+import { deriveDevTrait, calculateXpToNextUpgrade } from '../engine/progressionEngine';
 import {
   MADDEN_27_ROSTERS,
   MADDEN_27_TEAM_RATINGS,
@@ -131,6 +132,11 @@ export function createPlayer(
       fgMade: 0,
       fgAtt: 0,
     },
+    devTrait: deriveDevTrait(overall, potential, age),
+    xp: 0,
+    xpToNextUpgrade: calculateXpToNextUpgrade(age, overall, potential),
+    upgradePoints: 0,
+    recentGains: [],
   };
 }
 
@@ -185,6 +191,11 @@ export function buildMadden27Roster(teamId: string): Player[] {
         fgMade: 0,
         fgAtt: 0,
       },
+      devTrait: deriveDevTrait(rec.overall, rec.potential, rec.age),
+      xp: 0,
+      xpToNextUpgrade: calculateXpToNextUpgrade(rec.age, rec.overall, rec.potential),
+      upgradePoints: 0,
+      recentGains: [],
     };
   });
 }

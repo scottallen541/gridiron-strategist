@@ -336,7 +336,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="draft-subpanel p-2.5 flex items-center justify-between">
               <div>
-                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Unspent Skill Points</div>
+                <div className="font-tech text-[10px] uppercase text-[#4E565E]">Unspent Coach Points</div>
                 <div className="font-tech text-sm font-bold text-[#C81E35] mt-0.5">
                   {coach.skillPoints} PTS AVAILABLE
                 </div>
@@ -347,6 +347,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               )}
             </div>
+
+            {(() => {
+              const playerUps = userTeam.roster.reduce((sum, p) => sum + (p.upgradePoints ?? 0), 0);
+              return (
+                <div className={`draft-subpanel p-2.5 flex items-center justify-between ${playerUps > 0 ? 'border-[#15803D]' : ''}`}>
+                  <div>
+                    <div className="font-tech text-[10px] uppercase text-[#4E565E]">Player Upgrade Points</div>
+                    <div className={`font-tech text-sm font-bold mt-0.5 ${playerUps > 0 ? 'text-[#15803D]' : 'text-[#4E565E]'}`}>
+                      {playerUps} PLAYER PT{playerUps === 1 ? '' : 'S'} READY
+                    </div>
+                  </div>
+                  {playerUps > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('roster')}
+                      className="font-tech text-[10px] font-bold px-2 py-0.5 bg-[#15803D] hover:bg-[#14171A] text-[#FAFBF9] rounded-[2px] cursor-pointer transition-colors"
+                    >
+                      DEVELOP →
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           <button

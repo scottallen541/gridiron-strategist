@@ -57,6 +57,25 @@ export interface PlayerContract {
   totalValue: number;
 }
 
+export type DevTrait = 'Normal' | 'Star' | 'Superstar' | 'X-Factor';
+
+export interface PlayerAttributeChange {
+  attribute: keyof PlayerAttributes;
+  label: string;
+  oldValue: number;
+  newValue: number;
+  delta: number;
+}
+
+export interface PlayerUpgradeRecord {
+  week: number;
+  archetypeName: string;
+  changes: PlayerAttributeChange[];
+  overallBefore: number;
+  overallAfter: number;
+  schemeFitUpgraded?: boolean;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -76,6 +95,12 @@ export interface Player {
   schemeFit: 'Scheme Fit' | 'Neutral' | 'Poor Fit';
   portraitUrl?: string;
   college?: string;
+  // Madden-style Weekly Player Progression
+  devTrait?: DevTrait;
+  xp?: number;
+  xpToNextUpgrade?: number;
+  upgradePoints?: number;
+  recentGains?: PlayerUpgradeRecord[];
 }
 
 export function formatHeight(inches?: number): string {

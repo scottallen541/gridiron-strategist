@@ -8,11 +8,13 @@ import {
   HalftimeAdjustment,
   PlayEvent,
   PlayerGameLog,
+  PlayerWeeklyXpUpdate,
   PlayStatDelta,
 } from '../types/game';
 import { CoachProfile } from '../types/coach';
 import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
 import { MADDEN_OFFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
+import { applyWeeklyPlayerProgression } from './progressionEngine';
 import {
   DefensiveShell,
   ReceiverRole,
@@ -40,6 +42,7 @@ import {
 export interface SimResult {
   boxScore: BoxScore;
   xpDebrief: CoachXpDebrief;
+  playerXpUpdates: PlayerWeeklyXpUpdate[];
   updatedCoach: CoachProfile;
   updatedUserTeam: Team;
   updatedOpponentTeam: Team;
@@ -1523,8 +1526,30 @@ export function simulateSecondHalf(
     },
   };
 
+  const userProg = applyWeeklyPlayerProgression(
+    userTeam,
+    boxScore,
+    isUserHome,
+    userWon,
+    secondHalfGameplan,
+    coach,
+    false,
+    secondHalfGameplan.week
+  );
+
+  const oppProg = applyWeeklyPlayerProgression(
+    opponentTeam,
+    boxScore,
+    !isUserHome,
+    !userWon,
+    oppGameplan,
+    undefined,
+    true,
+    secondHalfGameplan.week
+  );
+
   const updatedUserTeam: Team = {
-    ...userTeam,
+    ...userProg.updatedTeam,
     record: {
       ...userTeam.record,
       wins: userTeam.record.wins + (userWon ? 1 : 0),
@@ -1536,7 +1561,7 @@ export function simulateSecondHalf(
   };
 
   const updatedOpponentTeam: Team = {
-    ...opponentTeam,
+    ...oppProg.updatedTeam,
     record: {
       ...opponentTeam.record,
       wins: opponentTeam.record.wins + (userWon ? 0 : 1),
@@ -1550,6 +1575,7 @@ export function simulateSecondHalf(
   return {
     boxScore,
     xpDebrief,
+    playerXpUpdates: userProg.playerXpUpdates,
     updatedCoach,
     updatedUserTeam,
     updatedOpponentTeam,
