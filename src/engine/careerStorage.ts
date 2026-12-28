@@ -1,7 +1,7 @@
 import { CoachProfile, GameDifficulty } from '../types/coach';
 import { Team } from '../types/team';
 import { Gameplan } from '../types/gameplan';
-import { DraftProspect, DraftPick } from '../types/draft';
+import { DraftClassInfo, DraftProspect, DraftPick } from '../types/draft';
 import { ScheduledGame } from '../types/game';
 import { Player } from '../types/player';
 import { SimResult, HalftimeState } from './simulationEngine';
@@ -45,6 +45,7 @@ export interface CareerSnapshot {
   scoutingPoints: number;
   coach: CoachProfile;
   prospects: DraftProspect[];
+  draftClasses?: Record<number, DraftClassInfo>;
   allPicks: DraftPick[];
   freeAgents: Player[];
   schedule: ScheduledGame[];

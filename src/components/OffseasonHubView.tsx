@@ -116,6 +116,9 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
   // Draft room state
   const [draftedPlayers, setDraftedPlayers] = useState<Player[]>([]);
   const [prospectsPool, setProspectsPool] = useState<DraftProspect[]>(draftProspects);
+  React.useEffect(() => {
+    setProspectsPool(draftProspects);
+  }, [draftProspects]);
   const userPicks = allPicks.filter(p => p.currentTeamId === userTeam.id && p.year === currentSeasonYear);
 
   // STAGE 1: Re-signing players with expiring contracts (<= 1 year)

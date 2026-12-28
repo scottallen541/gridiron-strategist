@@ -2,13 +2,18 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { CoachProfile, CoachArchetype, GameDifficulty } from './types/coach';
 import { Team, TeamRecord } from './types/team';
 import { Gameplan, ScoutingReport } from './types/gameplan';
-import { DraftProspect, DraftPick } from './types/draft';
+import { DraftClassInfo, DraftProspect, DraftPick } from './types/draft';
 import { ScheduledGame } from './types/game';
 import { Player } from './types/player';
 import { TeamCoachingStaff } from './types/staff';
 import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS, DEFAULT_SUB_STRATEGY_RULES, getMaxActiveSubRules } from './data/maddenPlaybooks';
 import { INITIAL_TEAMS, buildMadden27FreeAgents } from './data/teamsData';
-import { generateDraftClass, generateInitialDraftPicks } from './engine/draftEngine';
+import {
+  applyProspectRatingEdits,
+  buildInitialDraftClasses,
+  generateDraftClass,
+  generateInitialDraftPicks,
+} from './engine/draftEngine';
 import { generateLeagueSchedule, simulateLeagueWeek } from './engine/seasonEngine';
 import { generateScoutingReport } from './engine/scoutingEngine';
 import { SimResult, HalftimeState } from './engine/simulationEngine';
@@ -102,9 +107,16 @@ export const App: React.FC = () => {
     };
   });
 
-  // Draft class, picks & in-season free agency pool
-  const [prospects, setProspects] = useState<DraftProspect[]>(() => generateDraftClass());
-  const [allPicks, setAllPicks] = useState<DraftPick[]>(() => generateInitialDraftPicks(INITIAL_TEAMS.map(t => t.id)));
+  const [seasonYear, setSeasonYear] = useState<number>(2026);
+  // 5-year real draft classes (2027-2031), picks & in-season free agency pool
+  const [draftClasses, setDraftClasses] = useState<Record<number, DraftClassInfo>>(() =>
+    buildInitialDraftClasses()
+  );
+  const activeDraftYear = seasonYear + 1;
+  const prospects = draftClasses[activeDraftYear]?.prospects || [];
+  const [allPicks, setAllPicks] = useState<DraftPick[]>(() =>
+    generateInitialDraftPicks(INITIAL_TEAMS.map(t => t.id), 2027)
+  );
   const [freeAgents, setFreeAgents] = useState<Player[]>(() => buildMadden27FreeAgents());
   const [schedule, setSchedule] = useState<ScheduledGame[]>(() => generateLeagueSchedule(INITIAL_TEAMS));
 
@@ -127,8 +139,6 @@ export const App: React.FC = () => {
   const [scoutingReport, setScoutingReport] = useState<ScoutingReport>(() =>
     generateScoutingReport(opponentTeam, userTeam, coach)
   );
-
-  const [seasonYear, setSeasonYear] = useState<number>(2026);
 
   // Lock completed weekly games & in-progress 1st-half sessions by "season_week" so a week can NEVER be replayed or re-rolled
   const [completedWeekResults, setCompletedWeekResults] = useState<Record<string, SimResult>>({});
@@ -297,23 +307,58 @@ export const App: React.FC = () => {
     );
   };
 
-  // Prospect scouting point spending
-  const handleScoutProspect = (prospectId: string, cost: number) => {
+  // Prospect scouting point spending (across any draft class)
+  const handleScoutProspect = (draftYear: number, prospectId: string, cost: number) => {
     setScoutingPoints(prev => Math.max(0, prev - cost));
-    setProspects(prev =>
-      prev.map(p => {
-        if (p.id === prospectId) {
-          return { ...p, scoutedTier: p.scoutedTier + 1 };
-        }
-        return p;
-      })
-    );
+    setDraftClasses(prev => {
+      const cls = prev[draftYear];
+      if (!cls) return prev;
+      return {
+        ...prev,
+        [draftYear]: {
+          ...cls,
+          prospects: cls.prospects.map(p =>
+            p.id === prospectId ? { ...p, scoutedTier: Math.min(3, p.scoutedTier + 1) } : p
+          ),
+        },
+      };
+    });
   };
 
-  // Draft player
+  // Edit prospect ratings with strict +/- 5 cap enforcement
+  const handleUpdateProspect = (draftYear: number, updatedProspect: DraftProspect) => {
+    setDraftClasses(prev => {
+      const cls = prev[draftYear];
+      if (!cls) return prev;
+      return {
+        ...prev,
+        [draftYear]: {
+          ...cls,
+          prospects: cls.prospects.map(p =>
+            p.id === updatedProspect.id
+              ? applyProspectRatingEdits(p, updatedProspect.attributes, updatedProspect.potential)
+              : p
+          ),
+        },
+      };
+    });
+  };
+
+  // Draft player from active upcoming class
   const handleDraftPlayer = (prospect: DraftProspect) => {
     alert(`Congratulations! You have drafted ${prospect.name} (${prospect.position}, ${prospect.overall} OVR)! Signed to a 4-year rookie contract.`);
-    setProspects(prev => prev.filter(p => p.id !== prospect.id));
+    const targetYear = prospect.draftYear || activeDraftYear;
+    setDraftClasses(prev => {
+      const cls = prev[targetYear];
+      if (!cls) return prev;
+      return {
+        ...prev,
+        [targetYear]: {
+          ...cls,
+          prospects: cls.prospects.filter(p => p.id !== prospect.id),
+        },
+      };
+    });
     
     // Add to user roster
     const heightMatch = prospect.height?.match(/(\d+)'(\d+)/);
@@ -509,9 +554,25 @@ export const App: React.FC = () => {
     setCurrentWeek(1);
     setSeasonYear(nextSeason);
 
-    // Reset draft pool and scouting points for next year
-    setProspects(generateDraftClass());
-    setAllPicks(generateInitialDraftPicks(updatedAllTeams.map(t => t.id)));
+    // Advance cleanly to next season's draft class (2028, 2029, 2030, 2031 — or generate 2032+ uniquely)
+    const nextDraftYear = nextSeason + 1;
+    setDraftClasses(prev => {
+      if (prev[nextDraftYear]) return prev;
+      const usedNames = new Set<string>([
+        ...updatedAllTeams.flatMap(t => t.roster.map(p => p.name.toLowerCase())),
+        ...Object.values(prev).flatMap(c => c.prospects.map(p => p.name.toLowerCase())),
+      ]);
+      return {
+        ...prev,
+        [nextDraftYear]: {
+          year: nextDraftYear,
+          title: `${nextDraftYear} NFL Draft Class`,
+          sourceBasis: `${nextDraftYear} Projected College Prospect Class`,
+          prospects: generateDraftClass(nextDraftYear, usedNames),
+        },
+      };
+    });
+    setAllPicks(generateInitialDraftPicks(updatedAllTeams.map(t => t.id), nextDraftYear));
     setScoutingPoints(60);
 
     // Determine initial opponent for Week 1
@@ -581,6 +642,7 @@ export const App: React.FC = () => {
     scoutingPoints,
     coach,
     prospects,
+    draftClasses,
     allPicks,
     freeAgents,
     schedule,
@@ -596,6 +658,7 @@ export const App: React.FC = () => {
     scoutingPoints,
     coach,
     prospects,
+    draftClasses,
     allPicks,
     freeAgents,
     schedule,
@@ -703,8 +766,8 @@ export const App: React.FC = () => {
       setActiveTab(snap.activeTab || 'dashboard');
       setScoutingPoints(snap.scoutingPoints ?? 60);
       setCoach(snap.coach);
-      setProspects(snap.prospects || generateDraftClass());
-      setAllPicks(snap.allPicks || generateInitialDraftPicks(snap.allTeams.map((t) => t.id)));
+      setDraftClasses(snap.draftClasses || buildInitialDraftClasses());
+      setAllPicks(snap.allPicks || generateInitialDraftPicks(snap.allTeams.map((t) => t.id), (snap.seasonYear || 2026) + 1));
       setFreeAgents(snap.freeAgents || buildMadden27FreeAgents());
       setSchedule(snap.schedule);
       setGameplan(snap.gameplan);
@@ -792,8 +855,9 @@ export const App: React.FC = () => {
     // Deep-clone rosters so every saved career is 100% isolated
     const freshTeams: Team[] = JSON.parse(JSON.stringify(INITIAL_TEAMS));
     const freshSchedule = generateLeagueSchedule(freshTeams);
-    const freshProspects = generateDraftClass();
-    const freshPicks = generateInitialDraftPicks(freshTeams.map((t) => t.id));
+    const freshDraftClasses = buildInitialDraftClasses();
+    const freshProspects = freshDraftClasses[2027].prospects;
+    const freshPicks = generateInitialDraftPicks(freshTeams.map((t) => t.id), 2027);
     const freshFreeAgents = buildMadden27FreeAgents();
 
     const initialSkills: Record<string, boolean> = {
@@ -886,6 +950,7 @@ export const App: React.FC = () => {
       scoutingPoints: 60,
       coach: newCoach,
       prospects: freshProspects,
+      draftClasses: freshDraftClasses,
       allPicks: freshPicks,
       freeAgents: freshFreeAgents,
       schedule: freshSchedule,
@@ -904,7 +969,7 @@ export const App: React.FC = () => {
     setSeasonYear(2026);
     setCompletedWeekResults({});
     setWeekHalftimeStates({});
-    setProspects(freshProspects);
+    setDraftClasses(freshDraftClasses);
     setAllPicks(freshPicks);
     setFreeAgents(freshFreeAgents);
     setScoutingPoints(60);
@@ -1178,11 +1243,13 @@ export const App: React.FC = () => {
 
         {activeTab === 'draft' && (
           <DraftView
-            prospects={prospects}
+            draftClasses={draftClasses}
+            activeDraftYear={activeDraftYear}
             scoutingPoints={scoutingPoints}
             coach={coach}
             onScoutProspect={handleScoutProspect}
             onDraftPlayer={handleDraftPlayer}
+            onUpdateProspect={handleUpdateProspect}
           />
         )}
 
