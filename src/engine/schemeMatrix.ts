@@ -553,26 +553,50 @@ export function generateOpponentGameplan(
   let oppAlignment: FormationAlignment = 'Balanced';
   let oppStyle: Gameplan['offensiveStyle'] = 'Balanced';
   let oppTempo: TempoStrategy = 'Balanced';
+  let oppPlaybookId = 'pb_custom';
 
-  // Optimize around actual roster attributes first!
-  if (avgOppOlRbk >= 84 && (oppRb.attributes.breakTackle ?? 75) >= 86) {
-    oppPersonnel = oppTes.length >= 2 && avgOppTeRte >= 78 ? '12 Personnel (2 TE, 1 RB, 2 WR)' : '21 Personnel (1 TE, 2 RB, 2 WR)';
+  const rbStrength = (oppRb.attributes.breakTackle ?? 75) * 0.55 + oppRb.attributes.speed * 0.45;
+
+  // Optimize around actual roster attributes & real team identity without forcing 90% pass!
+  if (avgOppOlRbk >= 83 && rbStrength >= 84) {
+    oppPersonnel = oppTes.length >= 2 && avgOppTeRte >= 76 ? '12 Personnel (2 TE, 1 RB, 2 WR)' : '21 Personnel (1 TE, 2 RB, 2 WR)';
     oppAlignment = 'Condensed / Heavy Box';
-    oppStyle = (oppQb.attributes.throwAccuracy ?? 78) >= 86 ? 'Play Action Heavy' : 'Power Ground';
-  } else if (oppTes.length >= 2 && avgOppTeRte >= 82) {
+    oppStyle = (oppQb.attributes.throwAccuracy ?? 78) >= 85 ? 'Play Action Heavy' : 'Power Ground';
+    oppPlaybookId = offHint.includes('zone') ? 'pb_sf' : 'pb_det';
+  } else if (oppQb.attributes.speed >= 88 && rbStrength >= 80) {
     oppPersonnel = '12 Personnel (2 TE, 1 RB, 2 WR)';
     oppAlignment = 'Balanced';
     oppStyle = 'Play Action Heavy';
-  } else if (avgOppWrRte >= 86 && (oppQb.attributes.throwAccuracy ?? 78) >= 86) {
+    oppPlaybookId = 'pb_bal';
+  } else if (oppTes.length >= 2 && avgOppTeRte >= 81) {
+    oppPersonnel = '12 Personnel (2 TE, 1 RB, 2 WR)';
+    oppAlignment = 'Balanced';
+    oppStyle = 'Play Action Heavy';
+    oppPlaybookId = 'pb_det';
+  } else if (
+    avgOppWrRte >= 88 &&
+    (oppQb.attributes.throwAccuracy ?? 78) >= 88 &&
+    rbStrength < 83
+  ) {
+    // True pass-first aerial roster (e.g. CIN) — Air Raid with Balanced splits (not extreme Empty every snap)
     oppPersonnel = '11 Personnel (1 TE, 1 RB, 3 WR)';
-    oppAlignment = 'Spread / Empty';
+    oppAlignment = 'Balanced';
     oppStyle = 'Air Raid';
+    oppPlaybookId = 'pb_buf';
   } else if (offHint.includes('power') || offHint.includes('duo') || offHint.includes('smashmouth')) {
     oppPersonnel = '21 Personnel (1 TE, 2 RB, 2 WR)';
     oppAlignment = 'Condensed / Heavy Box';
     oppStyle = 'Power Ground';
-  } else if (offHint.includes('quick') || offHint.includes('timing')) {
+    oppPlaybookId = 'pb_det';
+  } else if (offHint.includes('zone') || offHint.includes('boot')) {
+    oppStyle = 'Play Action Heavy';
+    oppPlaybookId = 'pb_sf';
+  } else if (offHint.includes('quick') || offHint.includes('timing') || offHint.includes('west coast')) {
     oppStyle = 'Quick West Coast';
+    oppPlaybookId = 'pb_kc';
+  } else if (offHint.includes('spread') || offHint.includes('air')) {
+    oppStyle = 'Balanced';
+    oppPlaybookId = 'pb_kc';
   }
 
   // Defensive roster optimization (build coverage & rush around own secondary/front strengths!)
@@ -637,7 +661,7 @@ export function generateOpponentGameplan(
   // Realistic in-game hot-route adjustment ONLY against extreme all-out blitz cheese
   if (userGameplan.defensiveBlitzRate.includes('House') || userGameplan.defensivePrimaryCoverage === 'Cover 0 All-Out') {
     oppStyle = 'Quick West Coast';
-    oppAlignment = 'Spread / Empty';
+    oppAlignment = 'Balanced';
     oppPersonnel = '11 Personnel (1 TE, 1 RB, 3 WR)';
   }
 
@@ -672,10 +696,10 @@ export function generateOpponentGameplan(
       }
     }
 
-    // Hunt weak user CBs with spread spacing if AI has the WRs/QB for it
-    if (avgUserCbMan < 80 && avgOppWrRte >= 83 && (oppQb.attributes.throwAccuracy ?? 78) >= 83 && oppStyle === 'Balanced') {
-      oppStyle = 'Air Raid';
-      oppAlignment = 'Spread / Empty';
+    // Hunt weak user CBs with spread spacing if AI has the WRs/QB for it (without abandoning the run!)
+    if (avgUserCbMan < 80 && avgOppWrRte >= 85 && (oppQb.attributes.throwAccuracy ?? 78) >= 84 && oppStyle === 'Balanced') {
+      oppStyle = 'Quick West Coast';
+      oppAlignment = 'Balanced';
     }
 
     // Hunt height advantage with tall WR1 vs shorter CB1
@@ -695,12 +719,12 @@ export function generateOpponentGameplan(
     teamId: oppTeam.id,
     week: userGameplan.week,
     opponentTeamId: userTeam.id,
-    offensivePlaybookId: 'pb_custom',
+    offensivePlaybookId: oppPlaybookId,
     defensivePlaybookId: 'def_pb_43',
     personnelPackage: oppPersonnel,
     formationAlignment: oppAlignment,
     tempo: oppTempo,
-    activeSubStrategyRuleIds: Array.from(new Set(oppRules)),
+    activeSubStrategyRuleIds: Array.from(new Set(oppRules)).slice(0, difficulty === 'Hard' ? 3 : 2),
     skillTouches: [],
     maxInstallSlots: difficulty === 'Hard' ? 3 : 2,
     installedPlays: [],

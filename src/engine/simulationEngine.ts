@@ -30,6 +30,9 @@ import {
   getSecondary,
   getSkillPlayers,
   isHeavyPersonnel,
+  selectPassRusherSacker,
+  selectPassTackler,
+  selectRunTackler,
 } from './matchupEngine';
 import {
   evaluateCoverageVsOffense,
@@ -624,24 +627,40 @@ function runHalfSimulation(
         (defRules.includes('sub_star_wr_bracket') ? -2.5 : 0) +
         (defRules.includes('sub_nascar_pass_rush') && down === 3 && distance >= 6 ? -5.5 : 0);
 
-      // Run vs Pass split (symmetric for both user & AI!)
-      let runChance = 44;
-      if (offGp.offensiveStyle === 'Power Ground') runChance += 18;
-      if (offGp.offensiveStyle === 'Air Raid') runChance -= 22;
-      if (offGp.offensiveStyle === 'Quick West Coast') runChance -= 10;
-      if (offGp.offensiveStyle === 'Play Action Heavy') runChance += 8;
-      if (offAlignment === 'Condensed / Heavy Box') runChance += 9;
-      if (offAlignment === 'Spread / Empty') runChance -= 16;
-      if (isHeavyPersonnel(snapPersonnel) && offAlignment !== 'Spread / Empty') runChance += 7;
-      if (isUserDrive && rb1TargetCarries + rb2TargetCarries >= 30) runChance += 7;
+      // Run vs Pass split: anchored to installed Playbook's baseRunRate + bounded weekly adjustments
+      const installedOffPb = MADDEN_OFFENSIVE_PLAYBOOKS.find(p => p.id === offGp.offensivePlaybookId);
+      let runChance = installedOffPb?.baseRunRate ?? 45;
+      if (offGp.offensiveStyle === 'Power Ground') runChance += 10;
+      if (offGp.offensiveStyle === 'Air Raid') runChance -= 8;
+      if (offGp.offensiveStyle === 'Quick West Coast') runChance -= 4;
+      if (offGp.offensiveStyle === 'Play Action Heavy') runChance += 4;
+      if (offAlignment === 'Condensed / Heavy Box') runChance += 5;
+      if (offAlignment === 'Spread / Empty') runChance -= 6;
+      if (isHeavyPersonnel(snapPersonnel) && offAlignment !== 'Spread / Empty') runChance += 4;
+      if (isUserDrive && rb1TargetCarries + rb2TargetCarries >= 30) runChance += 6;
+      if (isUserDrive && rb1TargetCarries + rb2TargetCarries <= 14) runChance -= 4;
       if (isUserDrive && gadgetTargetCarries >= 4) runChance += 3;
-      if (isRedZone && offGp.redzoneFocus === 'Run Heavy') runChance += 15;
-      if (isRedZone && offGp.redzoneFocus === 'Spread Pass') runChance -= 15;
-      if (down === 1) runChance += 5;
-      if (down === 3 && distance > 5) runChance = 9;
-      if (down === 3 && distance <= 2) runChance = 66;
+      if (isRedZone && offGp.redzoneFocus === 'Run Heavy') runChance += 10;
+      if (isRedZone && offGp.redzoneFocus === 'Spread Pass') runChance -= 8;
 
-      const isRun = Math.random() * 100 < clamp(runChance, 6, 84);
+      // Realistic Q3/Q4 score & clock game script
+      const offScoreNow = offenseTeam.id === homeTeam.id ? state.homeScore : state.awayScore;
+      const defScoreNow = offenseTeam.id === homeTeam.id ? state.awayScore : state.homeScore;
+      const scoreDiff = offScoreNow - defScoreNow;
+      if (currentQuarter === 4 && scoreDiff >= 10) runChance += 10;
+      else if (currentQuarter === 4 && scoreDiff <= -7) runChance -= 16;
+      else if (currentQuarter === 3 && scoreDiff <= -14) runChance -= 14;
+
+      if (down === 1) runChance += 3;
+      let isRun: boolean;
+      if (down === 3 && distance >= 6) {
+        isRun = Math.random() * 100 < clamp(runChance * 0.24, 7, 15);
+      } else if (down === 3 && distance <= 2) {
+        isRun = Math.random() * 100 < clamp(runChance + 16, 52, 70);
+      } else {
+        // Realistic NFL floor/ceiling (~24% floor for Air Raid, ~60% ceiling for Power Ground)
+        isRun = Math.random() * 100 < clamp(runChance, 24, 60);
+      }
       let playType: PlayEvent['playType'] = isRun ? 'Run' : 'Pass';
       let yardsGained = 0;
       let isFirstDown = false;
@@ -734,9 +753,10 @@ function runHalfSimulation(
             applyStatDelta(playDeltas, gadgetPlayer, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
             state.userGadgetCarries++;
 
-            applyStatDelta(playDeltas, runEval.keyDefender, defenseTeam.id, { tackles: 1 });
-            involvedPlayers.tackler = runEval.keyDefender.name;
-            description = `[GADGET • BACKFIELD] ${gadgetPlayer.name} (${gadgetPlayer.position}, ${gadgetPlayer.attributes.breakTackle} BTK / ${gadgetPlayer.attributes.speed} SPD) lines up at RB and rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} (tackled by ${runEval.keyDefender.name}).`;
+            const gadgetTackler = selectRunTackler(defenseTeam, activeDefShell, yardsGained);
+            applyStatDelta(playDeltas, gadgetTackler, defenseTeam.id, { tackles: 1 });
+            involvedPlayers.tackler = gadgetTackler.name;
+            description = `[GADGET • BACKFIELD] ${gadgetPlayer.name} (${gadgetPlayer.position}, ${gadgetPlayer.attributes.breakTackle} BTK / ${gadgetPlayer.attributes.speed} SPD) lines up at RB and rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} (tackled by ${gadgetTackler.name}).`;
           } else {
             const isReverse = usage === 'End Around / Reverse';
             const edgePursuer =
@@ -782,13 +802,14 @@ function runHalfSimulation(
             applyStatDelta(playDeltas, gadgetPlayer, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
             state.userGadgetCarries++;
 
-            applyStatDelta(playDeltas, edgePursuer, defenseTeam.id, { tackles: 1 });
-            involvedPlayers.tackler = edgePursuer.name;
+            const perimeterTackler = yardsGained >= 7 ? selectRunTackler(defenseTeam, activeDefShell, yardsGained) : edgePursuer;
+            applyStatDelta(playDeltas, perimeterTackler, defenseTeam.id, { tackles: 1 });
+            involvedPlayers.tackler = perimeterTackler.name;
 
             const label = isReverse ? 'END AROUND' : 'JET SWEEP';
             description = yardsGained < 0
-              ? `[GADGET • ${label}] ${edgePursuer.name} stays home on the edge and drops ${gadgetPlayer.name} for ${yardsGained} yds!`
-              : `[GADGET • ${label}] ${gadgetPlayer.name} (${gadgetPlayer.position}, ${gadgetPlayer.attributes.speed} SPD / ${gadgetPlayer.attributes.agility} AGI) turns the corner off motion for +${yardsGained} yd${yardsGained === 1 ? '' : 's'} vs ${activeDefShell} (tackled by ${edgePursuer.name}).`;
+              ? `[GADGET • ${label}] ${perimeterTackler.name} stays home on the edge and drops ${gadgetPlayer.name} for ${yardsGained} yds!`
+              : `[GADGET • ${label}] ${gadgetPlayer.name} (${gadgetPlayer.position}, ${gadgetPlayer.attributes.speed} SPD / ${gadgetPlayer.attributes.agility} AGI) turns the corner off motion for +${yardsGained} yd${yardsGained === 1 ? '' : 's'} vs ${activeDefShell} (tackled by ${perimeterTackler.name}).`;
           }
         } else {
           const rb1Share = isUserDrive ? rb1TargetCarries / Math.max(1, rb1TargetCarries + rb2TargetCarries) : 0.78;
@@ -825,29 +846,30 @@ function runHalfSimulation(
             isExplosive = yardsGained >= 20;
           }
 
+          yardsGained = Math.min(100 - yardLine, Math.max(-4, yardsGained));
+          const tackler = selectRunTackler(defenseTeam, activeDefShell, yardsGained);
+
           const fumbleProb = clamp(
-            0.012 + ((runEval.keyDefender.attributes.hitPower ?? 75) - (currentRb.attributes.carrying ?? 82)) * 0.0008,
+            0.012 + ((tackler.attributes.hitPower ?? 75) - (currentRb.attributes.carrying ?? 82)) * 0.0008,
             0.004,
             0.035
           );
           const isFumble = Math.random() < fumbleProb;
 
-          yardsGained = Math.min(100 - yardLine, Math.max(-4, yardsGained));
-
           applyStatDelta(playDeltas, currentRb, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
           if (isUserDrive && currentRb.id === userSkill.rb1.id) state.userRb1Carries++;
 
-          applyStatDelta(playDeltas, runEval.keyDefender, defenseTeam.id, {
+          applyStatDelta(playDeltas, tackler, defenseTeam.id, {
             tackles: 1,
             forcedFumbles: isFumble ? 1 : 0,
           });
-          involvedPlayers.tackler = runEval.keyDefender.name;
+          involvedPlayers.tackler = tackler.name;
 
           if (isFumble) {
             isTurnover = true;
             driveActive = false;
             driveResult = 'Fumble';
-            description = `FUMBLE! ${runEval.keyDefender.name} (${runEval.keyDefender.attributes.hitPower} POW) jars the ball loose from ${currentRb.name}! ${defenseTeam.name} recovers!`;
+            description = `FUMBLE! ${tackler.name} (${tackler.attributes.hitPower} POW) jars the ball loose from ${currentRb.name}! ${defenseTeam.name} recovers!`;
           } else {
             const tag = counterTriggered
               ? `[SCHEME: ${counterTriggered}] `
@@ -856,7 +878,7 @@ function runHalfSimulation(
                 : runEval.totalEdge <= -5.0
                   ? `[FRONT STUFFED ${runEval.totalEdge.toFixed(1)}] `
                   : '';
-            description = `${tag}${currentRb.name} (${formatHeight(currentRb.heightInches)}, ${currentRb.weightLbs} lbs) rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} vs ${activeDefShell} (tackled by ${runEval.keyDefender.name}).`;
+            description = `${tag}${currentRb.name} (${formatHeight(currentRb.heightInches)}, ${currentRb.weightLbs} lbs) rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} vs ${activeDefShell} (tackled by ${tackler.name}).`;
           }
         }
       } else {
@@ -889,25 +911,26 @@ function runHalfSimulation(
           fatiguePenaltyDef: defFatiguePenalty,
         });
 
-        const qbEscapeTrait = (qb.attributes.awareness * 0.55 + qb.attributes.agility * 0.45 - 80) * 0.0022;
-        const sackChance = clamp(0.080 - passPro.edge * 0.0072 - qbEscapeTrait, 0.018, 0.28);
-        const pressureChance = clamp(0.26 - passPro.edge * 0.019, 0.07, 0.62);
+        const qbEscapeTrait = (qb.attributes.awareness * 0.55 + qb.attributes.agility * 0.45 - 80) * 0.0018;
+        const sackChance = clamp(0.056 - Math.tanh(passPro.edge / 14) * 0.040 - qbEscapeTrait, 0.015, 0.135);
+        const pressureChance = clamp(0.25 - Math.tanh(passPro.edge / 15) * 0.16, 0.07, 0.52);
         const isPressured = Math.random() < pressureChance;
 
         const defFront = getFrontSeven(defenseTeam);
-        const spyLb = defFront.lbs.sort((a, b) => b.attributes.speed - a.attributes.speed)[0] || passPro.topRusher;
+        const spyLb = [...defFront.lbs].sort((a, b) => b.attributes.speed - a.attributes.speed)[0] || passPro.topRusher;
         const spyActive = defRules.includes('sub_qb_contain_spy');
         const nascarScrambleRiskBonus = speedRushActive ? 4.5 : 0;
         const canScramble =
           isPressured &&
           qb.attributes.speed >= 82 &&
-          Math.random() < clamp((qb.attributes.speed - 78) * 0.025 + (schemeInteraction.scrambleBonusForQb + nascarScrambleRiskBonus) * 0.01, 0.04, 0.38);
+          Math.random() < clamp((qb.attributes.speed - 78) * 0.025 + (schemeInteraction.scrambleBonusForQb + nascarScrambleRiskBonus) * 0.01, 0.04, 0.36);
 
         if (!canScramble && Math.random() < sackChance) {
           isSack = true;
-          yardsGained = -Math.floor(4 + Math.random() * 5 + Math.max(0, -passPro.edge * 0.25));
-          applyStatDelta(playDeltas, passPro.topRusher, defenseTeam.id, { sacks: 1, tackles: 1 });
-          involvedPlayers.sacker = passPro.topRusher.name;
+          yardsGained = -Math.floor(4 + Math.random() * 5 + Math.max(0, -passPro.edge * 0.2));
+          const sacker = selectPassRusherSacker(defenseTeam, defGp.defensiveBlitzRate, speedRushActive);
+          applyStatDelta(playDeltas, sacker, defenseTeam.id, { sacks: 1, tackles: 1 });
+          involvedPlayers.sacker = sacker.name;
 
           playMatchupEdgeForUser = isUserDrive ? passPro.edge : -passPro.edge;
           if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
@@ -917,7 +940,7 @@ function runHalfSimulation(
             : counterTriggered
               ? `[SCHEME: ${counterTriggered}] `
               : `[TRENCH WIN ${Math.abs(passPro.edge).toFixed(1)}] `;
-          description = `${rushTag}${passPro.topRusher.name} (${passPro.topRusher.attributes.passRush} PMV) collapses pass pro and sacks ${qb.name} for ${yardsGained} yds!`;
+          description = `${rushTag}${sacker.name} (${sacker.attributes.passRush} PMV) collapses pass pro and sacks ${qb.name} for ${yardsGained} yds!`;
         } else if (canScramble) {
           playType = 'Run';
           scorerRusher = qb;
@@ -943,12 +966,13 @@ function runHalfSimulation(
           yardsGained = Math.min(100 - yardLine, Math.max(-2, Math.round(4.5 + scrambleEdge * 0.42 + (Math.random() * 6 - 2))));
           isExplosive = yardsGained >= 20;
 
+          const scrambleTackler = yardsGained >= 6 ? selectRunTackler(defenseTeam, activeDefShell, yardsGained) : spyLb;
           applyStatDelta(playDeltas, qb, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
-          applyStatDelta(playDeltas, spyLb, defenseTeam.id, { tackles: 1 });
-          involvedPlayers.tackler = spyLb.name;
+          applyStatDelta(playDeltas, scrambleTackler, defenseTeam.id, { tackles: 1 });
+          involvedPlayers.tackler = scrambleTackler.name;
 
           const spyTag = spyActive && scrambleEdge < 0 ? '[QB SPY CONTAIN] ' : '[SCRAMBLE ESCAPE] ';
-          description = `${spyTag}${qb.name} (${qb.attributes.speed} SPD) scrambles against ${spyLb.name} (${spyLb.attributes.speed} SPD) for ${yardsGained} yds!`;
+          description = `${spyTag}${qb.name} (${qb.attributes.speed} SPD) scrambles against ${spyLb.name} (${spyLb.attributes.speed} SPD) for ${yardsGained} yds (tackled by ${scrambleTackler.name})!`;
         } else {
           const { player: target, role: receiverRole, overTargetedPenalty } = selectReceiver(
             offGp,
@@ -1065,8 +1089,9 @@ function runHalfSimulation(
             applyStatDelta(playDeltas, qb, offenseTeam.id, { passCompletions: 1, passYards: yardsGained });
             if (!isUserDrive && target.id === oppSkill.wr1.id) state.opponentWr1Catches++;
 
-            applyStatDelta(playDeltas, defender, defenseTeam.id, { tackles: 1 });
-            involvedPlayers.tackler = defender.name;
+            const passTackler = selectPassTackler(defender, defenseTeam, yardsGained);
+            applyStatDelta(playDeltas, passTackler, defenseTeam.id, { tackles: 1 });
+            involvedPlayers.tackler = passTackler.name;
 
             const badge =
               defCoherence.defCoverageMod <= -6

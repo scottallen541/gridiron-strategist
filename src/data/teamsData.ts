@@ -3,8 +3,10 @@ import { Player, Position, PlayerAttributes } from '../types/player';
 import { deriveDevTrait, calculateXpToNextUpgrade } from '../engine/progressionEngine';
 import {
   MADDEN_27_ROSTERS,
+  MADDEN_27_FREE_AGENTS,
   MADDEN_27_TEAM_RATINGS,
   MADDEN_ROSTER_VERSION,
+  MaddenPlayerRecord,
 } from './madden27Rosters';
 
 export { MADDEN_ROSTER_VERSION };
@@ -140,64 +142,115 @@ export function createPlayer(
   };
 }
 
+function hydrateMaddenRecord(rec: MaddenPlayerRecord): Player {
+  const seed = hashSeed(`${rec.id}_${rec.name}`);
+  return {
+    id: rec.id,
+    name: rec.name,
+    position: rec.position,
+    age: rec.age,
+    heightInches: rec.heightInches,
+    weightLbs: rec.weightLbs,
+    overall: rec.overall,
+    potential: rec.potential,
+    depthChartOrder: rec.depthChartOrder,
+    morale: 85 + (seed % 12),
+    stamina: rec.stamina,
+    injuryStatus: 'Healthy',
+    schemeFit: rec.overall >= 82 ? 'Scheme Fit' : (seed % 10) > 2 ? 'Scheme Fit' : 'Neutral',
+    college: rec.college,
+    contract: {
+      salaryPerYear: rec.salary,
+      yearsRemaining: rec.years,
+      guaranteed: Math.round(rec.salary * rec.years * 0.55 * 10) / 10,
+      totalValue: Math.round(rec.salary * rec.years * 10) / 10,
+    },
+    attributes: { ...rec.attributes },
+    stats: {
+      gamesPlayed: 0,
+      passAttempts: 0,
+      passCompletions: 0,
+      passYards: 0,
+      passTDs: 0,
+      interceptionsThrown: 0,
+      rushAttempts: 0,
+      rushYards: 0,
+      rushTDs: 0,
+      receptions: 0,
+      targets: 0,
+      recYards: 0,
+      recTDs: 0,
+      tackles: 0,
+      sacks: 0,
+      interceptions: 0,
+      forcedFumbles: 0,
+      fgMade: 0,
+      fgAtt: 0,
+    },
+    devTrait: deriveDevTrait(rec.overall, rec.potential, rec.age),
+    xp: 0,
+    xpToNextUpgrade: calculateXpToNextUpgrade(rec.age, rec.overall, rec.potential),
+    upgradePoints: 0,
+    recentGains: [],
+  };
+}
+
 /**
- * Hydrates a franchise's 30-man core roster directly from EA Sports' official
+ * Hydrates a franchise's full 53-man active roster directly from EA Sports' official
  * Madden NFL 27 — Week 15 (Dec 2026) player ratings, biometrics, and granular attributes.
  */
 export function buildMadden27Roster(teamId: string): Player[] {
   const records = MADDEN_27_ROSTERS[teamId] || [];
-  return records.map((rec) => {
-    const seed = hashSeed(`${rec.id}_${rec.name}`);
-    return {
-      id: rec.id,
-      name: rec.name,
-      position: rec.position,
-      age: rec.age,
-      heightInches: rec.heightInches,
-      weightLbs: rec.weightLbs,
-      overall: rec.overall,
-      potential: rec.potential,
-      depthChartOrder: rec.depthChartOrder,
-      morale: 85 + (seed % 12),
-      stamina: rec.stamina,
-      injuryStatus: 'Healthy',
-      schemeFit: rec.overall >= 82 ? 'Scheme Fit' : (seed % 10) > 2 ? 'Scheme Fit' : 'Neutral',
-      college: rec.college,
-      contract: {
-        salaryPerYear: rec.salary,
-        yearsRemaining: rec.years,
-        guaranteed: Math.round(rec.salary * rec.years * 0.55 * 10) / 10,
-        totalValue: Math.round(rec.salary * rec.years * 10) / 10,
-      },
-      attributes: { ...rec.attributes },
-      stats: {
-        gamesPlayed: 0,
-        passAttempts: 0,
-        passCompletions: 0,
-        passYards: 0,
-        passTDs: 0,
-        interceptionsThrown: 0,
-        rushAttempts: 0,
-        rushYards: 0,
-        rushTDs: 0,
-        receptions: 0,
-        targets: 0,
-        recYards: 0,
-        recTDs: 0,
-        tackles: 0,
-        sacks: 0,
-        interceptions: 0,
-        forcedFumbles: 0,
-        fgMade: 0,
-        fgAtt: 0,
-      },
-      devTrait: deriveDevTrait(rec.overall, rec.potential, rec.age),
-      xp: 0,
-      xpToNextUpgrade: calculateXpToNextUpgrade(rec.age, rec.overall, rec.potential),
-      upgradePoints: 0,
-      recentGains: [],
-    };
-  });
+  return records.map(hydrateMaddenRecord);
+}
+
+/**
+ * Hydrates the live in-season Free Agency pool from real Madden NFL 27 players outside the 53-man cutdown
+ * plus unsigned veteran standouts (deduplicated against all 32 active 53-man rosters).
+ */
+export function buildMadden27FreeAgents(): Player[] {
+  const rosteredNames = new Set<string>();
+  for (const teamRoster of Object.values(MADDEN_27_ROSTERS)) {
+    for (const p of teamRoster) {
+      rosteredNames.add(p.name.toLowerCase());
+    }
+  }
+
+  const realFAs = MADDEN_27_FREE_AGENTS.map(hydrateMaddenRecord);
+
+  // Add notable veteran free agents ONLY if they are not already on any active 53-man roster
+  const veteranPool: Player[] = [
+    createPlayer('fa_vet_wr_cooper', 'Amari Cooper', 'WR', 31, 82, 82, 7.5, 1, 1, 'Alabama'),
+    createPlayer('fa_vet_wr_keenan', 'Keenan Allen', 'WR', 33, 81, 81, 6.5, 1, 1, 'California'),
+    createPlayer('fa_vet_wr_hopkins', 'DeAndre Hopkins', 'WR', 33, 80, 80, 5.5, 1, 1, 'Clemson'),
+    createPlayer('fa_vet_rb_chubb', 'Nick Chubb', 'RB', 30, 80, 80, 4.5, 1, 1, 'Georgia'),
+    createPlayer('fa_vet_rb_dobbins', 'J.K. Dobbins', 'RB', 27, 81, 83, 5.0, 1, 1, 'Ohio State'),
+    createPlayer('fa_vet_qb_winston', 'Jameis Winston', 'QB', 32, 75, 75, 3.5, 1, 1, 'Florida State'),
+    createPlayer('fa_vet_qb_flacco', 'Joe Flacco', 'QB', 40, 74, 74, 2.8, 1, 1, 'Delaware'),
+    createPlayer('fa_vet_te_conklin', 'Tyler Conklin', 'TE', 30, 78, 78, 3.5, 1, 1, 'Central Michigan'),
+    createPlayer('fa_vet_ot_bakhtiari', 'David Bakhtiari', 'OT', 34, 79, 79, 4.5, 1, 1, 'Colorado'),
+    createPlayer('fa_vet_ot_humphries', 'D.J. Humphries', 'OT', 32, 77, 77, 3.8, 1, 1, 'Florida'),
+    createPlayer('fa_vet_og_zeitler', 'Kevin Zeitler', 'OG', 35, 80, 80, 4.5, 1, 1, 'Wisconsin'),
+    createPlayer('fa_vet_edge_clowney', 'Jadeveon Clowney', 'EDGE', 32, 80, 80, 5.5, 1, 1, 'South Carolina'),
+    createPlayer('fa_vet_edge_smith', 'Za\'Darius Smith', 'EDGE', 33, 81, 81, 6.0, 1, 1, 'Kentucky'),
+    createPlayer('fa_vet_dt_campbell', 'Calais Campbell', 'DT', 39, 80, 80, 4.5, 1, 1, 'Miami'),
+    createPlayer('fa_vet_lb_kendricks', 'Eric Kendricks', 'LB', 33, 79, 79, 3.8, 1, 1, 'UCLA'),
+    createPlayer('fa_vet_lb_mosley', 'C.J. Mosley', 'LB', 33, 79, 79, 4.0, 1, 1, 'Alabama'),
+    createPlayer('fa_vet_cb_gilmore', 'Stephon Gilmore', 'CB', 35, 80, 80, 4.5, 1, 1, 'South Carolina'),
+    createPlayer('fa_vet_cb_douglas', 'Rasul Douglas', 'CB', 30, 80, 80, 5.0, 1, 1, 'West Virginia'),
+    createPlayer('fa_vet_fs_simmons', 'Justin Simmons', 'FS', 32, 82, 82, 6.5, 1, 1, 'Boston College'),
+    createPlayer('fa_vet_ss_adams', 'Jamal Adams', 'SS', 30, 77, 77, 3.2, 1, 1, 'LSU'),
+  ].filter(p => !rosteredNames.has(p.name.toLowerCase()));
+
+  const seen = new Set<string>();
+  const combined: Player[] = [];
+  for (const p of [...veteranPool, ...realFAs]) {
+    const k = p.name.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    combined.push(p);
+  }
+  return combined.sort((a, b) => b.overall - a.overall);
 }
 
 const RAW_TEAMS: Team[] = [

@@ -1615,6 +1615,30 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         </div>
       </div>
 
+      {/* BOTTOM GAMEPLAN ACTION BAR (SIMULATE / PLAY WEEK WITHOUT SCROLLING BACK UP) */}
+      <div className="draft-panel border-[#15803D] p-5 flex flex-wrap items-center justify-between gap-4 bg-[#FAFBF9]">
+        <div className="space-y-1">
+          <div className="font-tech text-[10px] font-bold uppercase tracking-widest text-[#15803D]">
+            WEEK {String(gameplan.week).padStart(2, '0')} CALLSHEET READY // VS {opponentTeam.abbreviation}
+          </div>
+          <div className="font-heading text-base font-bold uppercase text-[#14171A]">
+            {gameplan.personnelPackage.split(' ')[0]} Pers. ({gameplan.offensiveStyle}) • {gameplan.defensivePrimaryCoverage} ({gameplan.defensiveBlitzRate})
+          </div>
+          <div className="font-tech text-[11px] text-[#4E565E]">
+            Playbook Base Split: <strong className="text-[#14171A]">{currentOffPb.baseRunRate ?? 45}% Run / {100 - (currentOffPb.baseRunRate ?? 45)}% Pass</strong> · Sub-Rules Armed: <strong className="text-[#14171A]">{gameplan.activeSubStrategyRuleIds.length}/{maxSubRules}</strong> · Weekly Installs: <strong className="text-[#14171A]">{installedCount}/{maxSlots}</strong>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onProceedToGameDay}
+          className="bg-[#15803D] hover:bg-[#14171A] text-[#FAFBF9] font-display text-lg font-bold tracking-wider uppercase px-7 py-3.5 rounded-[2px] shadow-[3px_3px_0_rgba(20,23,26,0.28)] flex items-center gap-2 transition-colors cursor-pointer"
+        >
+          <span>Lock Gameplan &amp; Play Week {gameplan.week}</span>
+          <ArrowRight className="w-5 h-5" />
+        </button>
+      </div>
+
     </div>
   );
 };

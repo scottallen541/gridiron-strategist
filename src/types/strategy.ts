@@ -37,10 +37,13 @@ export interface MaddenPlaybook {
   id: string;
   teamName: string;
   playbookName: string;
-  coordinatorTree: string; // e.g. "Andy Reid Tree", "Shanahan Outside Zone Tree", "Todd Monken College Spread"
+  coordinatorTree: string; // Scheme family label (e.g. "West Coast Spread", "Outside Zone")
   type: 'Offense' | 'Defense';
   primaryPersonnel: PersonnelPackage;
   favoredTempo: TempoStrategy;
+  baseRunRate?: number; // 0-100 baseline run% before weekly style/down adjustments (Offense only)
+  idealRosterFit?: string;
+  builtInVulnerability?: string;
   keyFormations: string[];
   signaturePlays: string[];
   description: string;

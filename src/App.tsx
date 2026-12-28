@@ -7,7 +7,7 @@ import { ScheduledGame } from './types/game';
 import { Player } from './types/player';
 import { TeamCoachingStaff } from './types/staff';
 import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS, DEFAULT_SUB_STRATEGY_RULES, getMaxActiveSubRules } from './data/maddenPlaybooks';
-import { INITIAL_TEAMS } from './data/teamsData';
+import { INITIAL_TEAMS, buildMadden27FreeAgents } from './data/teamsData';
 import { generateDraftClass, generateInitialDraftPicks } from './engine/draftEngine';
 import { generateLeagueSchedule, simulateLeagueWeek } from './engine/seasonEngine';
 import { generateScoutingReport } from './engine/scoutingEngine';
@@ -94,9 +94,10 @@ export const App: React.FC = () => {
     };
   });
 
-  // Draft class & picks
+  // Draft class, picks & in-season free agency pool
   const [prospects, setProspects] = useState<DraftProspect[]>(() => generateDraftClass());
   const [allPicks, setAllPicks] = useState<DraftPick[]>(() => generateInitialDraftPicks(INITIAL_TEAMS.map(t => t.id)));
+  const [freeAgents, setFreeAgents] = useState<Player[]>(() => buildMadden27FreeAgents());
   const [schedule, setSchedule] = useState<ScheduledGame[]>(() => generateLeagueSchedule(INITIAL_TEAMS));
 
   const userTeam = allTeams.find(t => t.id === userTeamId) || allTeams[0];
@@ -573,6 +574,7 @@ export const App: React.FC = () => {
     setWeekHalftimeStates({});
     setProspects(generateDraftClass());
     setAllPicks(generateInitialDraftPicks(freshTeams.map(t => t.id)));
+    setFreeAgents(buildMadden27FreeAgents());
     setScoutingPoints(60);
 
     const initialSkills: Record<string, boolean> = {
@@ -778,6 +780,7 @@ export const App: React.FC = () => {
         {activeTab === 'roster' && (
           <RosterView
             team={userTeam}
+            freeAgents={freeAgents}
             gameplan={gameplan}
             coach={coach}
             currentWeek={currentWeek}
@@ -790,16 +793,79 @@ export const App: React.FC = () => {
               setAllTeams(prev =>
                 prev.map(t => {
                   if (t.id === userTeam.id) {
-                    const newAvail = t.capInfo.availableCap - salaryChange;
+                    const newPayroll = Math.max(0, Math.round((t.capInfo.totalPayroll + salaryChange) * 10) / 10);
+                    const newAvail = Math.max(0, Math.round((t.capInfo.salaryCap - newPayroll) * 10) / 10);
                     return {
                       ...t,
                       capInfo: {
                         ...t.capInfo,
-                        availableCap: Math.max(0, Math.round(newAvail * 10) / 10),
+                        totalPayroll: newPayroll,
+                        availableCap: newAvail,
                       },
                     };
                   }
                   return t;
+                })
+              );
+            }}
+            onSignFreeAgent={(fa) => {
+              if (userTeam.capInfo.availableCap < fa.contract.salaryPerYear) return;
+              setFreeAgents(prev => prev.filter(p => p.id !== fa.id));
+              setAllTeams(prev =>
+                prev.map(t => {
+                  if (t.id !== userTeam.id) return t;
+                  const samePosCount = t.roster.filter(p => p.position === fa.position).length;
+                  const signedPlayer: Player = {
+                    ...fa,
+                    depthChartOrder: samePosCount + 1,
+                    contract: {
+                      ...fa.contract,
+                      yearsRemaining: 1,
+                      totalValue: fa.contract.salaryPerYear,
+                      guaranteed: Math.round(fa.contract.salaryPerYear * 0.6 * 10) / 10,
+                    },
+                  };
+                  const newRoster = [...t.roster, signedPlayer];
+                  const newPayroll = Math.round(newRoster.reduce((sum, p) => sum + p.contract.salaryPerYear, 0) * 10) / 10;
+                  return {
+                    ...t,
+                    roster: newRoster,
+                    capInfo: {
+                      ...t.capInfo,
+                      totalPayroll: newPayroll,
+                      availableCap: Math.max(0, Math.round((t.capInfo.salaryCap - newPayroll) * 10) / 10),
+                    },
+                  };
+                })
+              );
+            }}
+            onReleaseToFreeAgents={(released) => {
+              setFreeAgents(prev => {
+                if (prev.some(p => p.id === released.id)) return prev;
+                return [{ ...released, depthChartOrder: 1 }, ...prev].sort((a, b) => b.overall - a.overall);
+              });
+              setAllTeams(prev =>
+                prev.map(t => {
+                  if (t.id !== userTeam.id) return t;
+                  const remaining = t.roster.filter(p => p.id !== released.id);
+                  const samePos = remaining
+                    .filter(p => p.position === released.position)
+                    .sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+                  const orderMap = new Map<string, number>();
+                  samePos.forEach((p, idx) => orderMap.set(p.id, idx + 1));
+                  const normalizedRoster = remaining.map(p =>
+                    p.position === released.position ? { ...p, depthChartOrder: orderMap.get(p.id) ?? p.depthChartOrder } : p
+                  );
+                  const newPayroll = Math.round(normalizedRoster.reduce((sum, p) => sum + p.contract.salaryPerYear, 0) * 10) / 10;
+                  return {
+                    ...t,
+                    roster: normalizedRoster,
+                    capInfo: {
+                      ...t.capInfo,
+                      totalPayroll: newPayroll,
+                      availableCap: Math.max(0, Math.round((t.capInfo.salaryCap - newPayroll) * 10) / 10),
+                    },
+                  };
                 })
               );
             }}

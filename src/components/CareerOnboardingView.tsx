@@ -696,20 +696,74 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
                   />
 
                   <div className="space-y-1.5">
-                    <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Offensive Madden Playbook</label>
+                    <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Offensive Playbook (8 Schemes)</label>
                     <select
                       value={offensivePlaybookId}
                       onChange={e => setOffensivePlaybookId(e.target.value)}
                       className={selectClass}
                     >
                       {MADDEN_OFFENSIVE_PLAYBOOKS.map(pb => (
-                        <option key={pb.id} value={pb.id}>{pb.playbookName} — {pb.coordinatorTree}</option>
+                        <option key={pb.id} value={pb.id}>
+                          {pb.playbookName} ({pb.baseRunRate ?? 45}% Run / {100 - (pb.baseRunRate ?? 45)}% Pass)
+                        </option>
                       ))}
                     </select>
                   </div>
 
+                  {/* Detailed Offensive Playbook Breakdown Card */}
+                  {(() => {
+                    const runPct = selectedOffPb.baseRunRate ?? 45;
+                    const passPct = 100 - runPct;
+                    return (
+                      <div className="bg-[#F2F4F0] border border-[#1C2127] rounded-[2px] p-3.5 space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="font-heading text-xs font-bold uppercase text-[#14171A]">
+                            {selectedOffPb.playbookName}
+                          </span>
+                          <span className="font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/40">
+                            CORE: {selectedOffPb.primaryPersonnel.split(' ')[0]} PERS.
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#4E565E] leading-relaxed">{selectedOffPb.description}</p>
+
+                        {/* Base Run / Pass Split Bar */}
+                        <div className="space-y-1 pt-1">
+                          <div className="flex items-center justify-between font-tech text-[10px] font-bold">
+                            <span className="text-[#15803D]">BASE RUN: {runPct}%</span>
+                            <span className="text-[#1D4ED8]">BASE PASS: {passPct}%</span>
+                          </div>
+                          <div className="w-full h-2 rounded-[1px] overflow-hidden flex border border-[#1C2127]">
+                            <div className="bg-[#15803D] h-full" style={{ width: `${runPct}%` }} />
+                            <div className="bg-[#1D4ED8] h-full" style={{ width: `${passPct}%` }} />
+                          </div>
+                          <div className="font-tech text-[9px] text-[#4E565E]">
+                            Your Playbook sets your baseline Run/Pass ratio &amp; ~35% core formations; your Weekly Offensive Style &amp; Target Touches shift it ±10% each week.
+                          </div>
+                        </div>
+
+                        {selectedOffPb.idealRosterFit && (
+                          <div className="font-tech text-[10px] text-[#14171A]">
+                            <strong className="text-[#15803D] uppercase">Best Roster Fit:</strong> {selectedOffPb.idealRosterFit}
+                          </div>
+                        )}
+                        {selectedOffPb.builtInVulnerability && (
+                          <div className="font-tech text-[10px] text-[#4E565E]">
+                            <strong className="text-[#C81E35] uppercase">Built-In Risk:</strong> {selectedOffPb.builtInVulnerability}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {selectedOffPb.signaturePlays.slice(0, 4).map((sp, i) => (
+                            <span key={i} className="font-tech text-[9px] font-bold bg-[#FAFBF9] border border-[#C8D0C5] text-[#14171A] px-1.5 py-0.5 rounded-[2px]">
+                              {sp}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div className="space-y-1.5">
-                    <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Base Personnel Package</label>
+                    <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Weekly Base Personnel Package</label>
                     <select
                       value={personnelPackage}
                       onChange={e => setPersonnelPackage(e.target.value as PersonnelPackage)}
@@ -738,17 +792,17 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Offensive Philosophy</label>
+                      <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Weekly Offensive Style</label>
                       <select
                         value={offensiveStyle}
                         onChange={e => setOffensiveStyle(e.target.value as Gameplan['offensiveStyle'])}
                         className={selectClass}
                       >
-                        <option value="Balanced">Balanced</option>
-                        <option value="Power Ground">Power Ground</option>
-                        <option value="Play Action Heavy">Play Action Heavy</option>
-                        <option value="Quick West Coast">Quick West Coast</option>
-                        <option value="Air Raid">Air Raid</option>
+                        <option value="Balanced">Balanced (Playbook Base Split)</option>
+                        <option value="Power Ground">Power Ground (+10% Run Tilt)</option>
+                        <option value="Play Action Heavy">Play Action Heavy (+4% Run Tilt)</option>
+                        <option value="Quick West Coast">Quick West Coast (+4% Pass Tilt)</option>
+                        <option value="Air Raid">Air Raid (+8% Pass Tilt)</option>
                       </select>
                     </div>
                   </div>
@@ -785,16 +839,41 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
                   />
 
                   <div className="space-y-1.5">
-                    <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Defensive Madden Playbook</label>
+                    <label className="font-heading text-xs font-bold uppercase text-[#14171A] block">Defensive Playbook (4 Schemes)</label>
                     <select
                       value={defensivePlaybookId}
                       onChange={e => setDefensivePlaybookId(e.target.value)}
                       className={selectClass}
                     >
                       {MADDEN_DEFENSIVE_PLAYBOOKS.map(pb => (
-                        <option key={pb.id} value={pb.id}>{pb.playbookName}</option>
+                        <option key={pb.id} value={pb.id}>{pb.playbookName} — {pb.coordinatorTree}</option>
                       ))}
                     </select>
+                  </div>
+
+                  {/* Detailed Defensive Playbook Breakdown Card */}
+                  <div className="bg-[#F2F4F0] border border-[#1C2127] rounded-[2px] p-3.5 space-y-2 text-xs">
+                    <div className="font-heading text-xs font-bold uppercase text-[#14171A]">
+                      {selectedDefPb.playbookName}
+                    </div>
+                    <p className="text-[11px] text-[#4E565E] leading-relaxed">{selectedDefPb.description}</p>
+                    {selectedDefPb.idealRosterFit && (
+                      <div className="font-tech text-[10px] text-[#14171A]">
+                        <strong className="text-[#15803D] uppercase">Best Roster Fit:</strong> {selectedDefPb.idealRosterFit}
+                      </div>
+                    )}
+                    {selectedDefPb.builtInVulnerability && (
+                      <div className="font-tech text-[10px] text-[#4E565E]">
+                        <strong className="text-[#C81E35] uppercase">Built-In Risk:</strong> {selectedDefPb.builtInVulnerability}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {selectedDefPb.signaturePlays.slice(0, 4).map((sp, i) => (
+                        <span key={i} className="font-tech text-[9px] font-bold bg-[#FAFBF9] border border-[#C8D0C5] text-[#14171A] px-1.5 py-0.5 rounded-[2px]">
+                          {sp}
+                        </span>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="space-y-1.5">

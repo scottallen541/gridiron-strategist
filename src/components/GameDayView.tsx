@@ -451,103 +451,129 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
       </div>
 
       {/* 2D DRAFTING BLUEPRINT FOOTBALL FIELD + PLAY CONTROLS */}
-      <div className="draft-panel p-4 space-y-3.5">
-        <div className="flex items-center justify-between font-tech text-[11px] text-[#4E565E] px-1">
-          <span className="font-bold text-[#14171A] flex items-center gap-1.5 uppercase">
-            <span className="w-2.5 h-2.5 bg-[#C81E35] inline-block" />
-            Live Tactical Field Tracker
-          </span>
-          <span>
-            POSSESSION:{' '}
-            <strong className="text-[#1D4ED8]">
-              {currentPlay.possessionTeamId === userTeam.id ? userTeam.abbreviation : opponentTeam.abbreviation}
-            </strong>{' '}
-            • YARD LINE: <strong className="text-[#14171A]">{currentPlay.yardLine}</strong>
-          </span>
-        </div>
+      {(() => {
+        const ord = (d: number) => (d === 1 ? '1ST' : d === 2 ? '2ND' : d === 3 ? '3RD' : `${d}TH`);
+        const isGoalToGo = currentPlay.yardLine + currentPlay.distance >= 100;
+        const downDistLabel =
+          currentPlay.playType === 'Kickoff'
+            ? 'KICKOFF'
+            : `${ord(currentPlay.down)} & ${isGoalToGo ? 'GOAL' : currentPlay.distance}`;
+        const ballSpotLabel =
+          currentPlay.yardLine === 50
+            ? '50 YD LINE'
+            : currentPlay.yardLine < 50
+            ? `OWN ${currentPlay.yardLine}`
+            : `OPP ${100 - currentPlay.yardLine}`;
+        const possAbbr = currentPlay.possessionTeamId === userTeam.id ? userTeam.abbreviation : opponentTeam.abbreviation;
 
-        {/* Blueprint Drafting Field */}
-        <div className="relative w-full h-36 md:h-40 rounded-[2px] overflow-hidden border-[1.5px] border-[#1C2127] select-none flex bg-[#ECEFE9]">
-          {/* Home Endzone */}
-          <div
-            className="w-[10%] h-full flex items-center justify-center font-display text-sm md:text-base font-bold text-white uppercase tracking-widest border-r-[1.5px] border-[#1C2127]"
-            style={{ backgroundColor: userTeam.colors.primary }}
-          >
-            <span className="-rotate-90">{userTeam.abbreviation}</span>
-          </div>
-
-          {/* Blueprint Grid Field (80% width) */}
-          <div className="relative w-[80%] h-full bg-[#ECEFE9] flex justify-between items-center px-4 overflow-hidden">
-            <TeamWatermark
-              team={userTeam}
-              opacity={0.11}
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28"
-            />
-
-            {[10, 20, 30, 40, 50, 40, 30, 20, 10].map((yd, idx) => (
-              <div key={idx} className="relative h-full flex flex-col justify-between items-center z-10 py-1">
-                <span className="font-tech text-[10px] font-bold text-[#737D87]">{yd}</span>
-                <div className={`w-[1px] flex-1 my-0.5 ${yd === 50 ? 'bg-[#1C2127]/45 w-[1.5px]' : 'bg-[#B8C2B5]'}`} />
-                <span className="font-tech text-[10px] font-bold text-[#737D87]">{yd}</span>
-              </div>
-            ))}
-
-            {/* Ball Marker + LOS */}
-            <div
-              className="absolute top-0 bottom-0 -translate-x-1/2 transition-all duration-300 z-20 flex flex-col items-center justify-center"
-              style={{ left: `${ballOnFieldPercent}%` }}
-            >
-              <div className="w-[2px] h-full bg-[#1D4ED8] absolute inset-y-0" />
-              <div className="relative w-6 h-6 rounded-[2px] bg-[#14171A] border-[1.5px] border-[#FAFBF9] shadow flex items-center justify-center text-[11px]">
-                🏈
-              </div>
-            </div>
-
-            {/* First Down Line */}
-            <div
-              className="absolute top-0 bottom-0 w-[2px] bg-[#C81E35] z-10 transition-all duration-300"
-              style={{ left: `${Math.min(95, ballOnFieldPercent + (currentPlay.distance * 0.8))}%` }}
-              title="First Down Marker"
-            />
-          </div>
-
-          {/* Away Endzone */}
-          <div
-            className="w-[10%] h-full flex items-center justify-center font-display text-sm md:text-base font-bold text-white uppercase tracking-widest border-l-[1.5px] border-[#1C2127]"
-            style={{ backgroundColor: opponentTeam.colors.primary }}
-          >
-            <span className="rotate-90">{opponentTeam.abbreviation}</span>
-          </div>
-        </div>
-
-        {/* Current Play Callout Strip + Sim Action Buttons */}
-        <div className="draft-subpanel p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex-1 min-w-[240px]">
-            <div className="flex flex-wrap items-center gap-2 mb-1.5">
-              <span className="font-tech text-[11px] font-bold px-2 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]">
-                {currentPlay.playType.toUpperCase()} • {currentPlay.yardsGained >= 0 ? `+${currentPlay.yardsGained}` : currentPlay.yardsGained} YDS
+        return (
+          <div className="draft-panel p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-tech text-[11px] text-[#4E565E] px-1">
+              <span className="font-bold text-[#14171A] flex items-center gap-1.5 uppercase">
+                <span className="w-2.5 h-2.5 bg-[#C81E35] inline-block" />
+                Live Tactical Field Tracker
               </span>
-              {currentPlay.isFirstDown && (
-                <span className="font-tech text-[11px] font-bold px-2 py-0.5 rounded-[2px] bg-[#B45309]/12 text-[#B45309] border border-[#B45309]">
-                  1ST DOWN
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 rounded-[2px] bg-[#14171A] text-[#FAFBF9] font-bold tracking-wider">
+                  {possAbbr} BALL
                 </span>
-              )}
-              {currentPlay.isTouchdown && (
-                <span className="font-tech text-[11px] font-bold px-2.5 py-0.5 rounded-[2px] bg-[#C81E35] text-[#FAFBF9]">
-                  TOUCHDOWN
+                <span className="px-2.5 py-0.5 rounded-[2px] bg-[#1D4ED8] text-[#FAFBF9] font-bold tracking-wider">
+                  {downDistLabel}
                 </span>
-              )}
-              {currentPlay.counterTriggered && (
-                <span className="font-tech text-[11px] font-bold px-2.5 py-0.5 rounded-[2px] bg-[#15803D] text-[#FAFBF9] flex items-center gap-1">
-                  <Zap className="w-3 h-3 fill-current" />
-                  COUNTER: {currentPlay.counterTriggered}
+                <span className="px-2 py-0.5 rounded-[2px] bg-[#F2F4F0] text-[#14171A] border border-[#1C2127] font-bold">
+                  AT {ballSpotLabel}
                 </span>
-              )}
+                <span className="px-2 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] font-bold">
+                  Q{currentPlay.quarter} • {currentPlay.timeRemaining}
+                </span>
+              </div>
             </div>
-            <p className="text-sm font-semibold text-[#14171A] leading-relaxed">
-              {currentPlay.description}
-            </p>
-          </div>
+
+            {/* Blueprint Drafting Field */}
+            <div className="relative w-full h-36 md:h-40 rounded-[2px] overflow-hidden border-[1.5px] border-[#1C2127] select-none flex bg-[#ECEFE9]">
+              {/* Home Endzone */}
+              <div
+                className="w-[10%] h-full flex items-center justify-center font-display text-sm md:text-base font-bold text-white uppercase tracking-widest border-r-[1.5px] border-[#1C2127]"
+                style={{ backgroundColor: userTeam.colors.primary }}
+              >
+                <span className="-rotate-90">{userTeam.abbreviation}</span>
+              </div>
+
+              {/* Blueprint Grid Field (80% width) */}
+              <div className="relative w-[80%] h-full bg-[#ECEFE9] flex justify-between items-center px-4 overflow-hidden">
+                <TeamWatermark
+                  team={userTeam}
+                  opacity={0.11}
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28"
+                />
+
+                {[10, 20, 30, 40, 50, 40, 30, 20, 10].map((yd, idx) => (
+                  <div key={idx} className="relative h-full flex flex-col justify-between items-center z-10 py-1">
+                    <span className="font-tech text-[10px] font-bold text-[#737D87]">{yd}</span>
+                    <div className={`w-[1px] flex-1 my-0.5 ${yd === 50 ? 'bg-[#1C2127]/45 w-[1.5px]' : 'bg-[#B8C2B5]'}`} />
+                    <span className="font-tech text-[10px] font-bold text-[#737D87]">{yd}</span>
+                  </div>
+                ))}
+
+                {/* Ball Marker + LOS */}
+                <div
+                  className="absolute top-0 bottom-0 -translate-x-1/2 transition-all duration-300 z-20 flex flex-col items-center justify-center"
+                  style={{ left: `${ballOnFieldPercent}%` }}
+                >
+                  <div className="w-[2px] h-full bg-[#1D4ED8] absolute inset-y-0" />
+                  <div className="relative w-6 h-6 rounded-[2px] bg-[#14171A] border-[1.5px] border-[#FAFBF9] shadow flex items-center justify-center text-[11px]">
+                    🏈
+                  </div>
+                </div>
+
+                {/* First Down Line */}
+                <div
+                  className="absolute top-0 bottom-0 w-[2px] bg-[#C81E35] z-10 transition-all duration-300"
+                  style={{ left: `${Math.min(95, ballOnFieldPercent + (currentPlay.distance * 0.8))}%` }}
+                  title="First Down Marker"
+                />
+              </div>
+
+              {/* Away Endzone */}
+              <div
+                className="w-[10%] h-full flex items-center justify-center font-display text-sm md:text-base font-bold text-white uppercase tracking-widest border-l-[1.5px] border-[#1C2127]"
+                style={{ backgroundColor: opponentTeam.colors.primary }}
+              >
+                <span className="rotate-90">{opponentTeam.abbreviation}</span>
+              </div>
+            </div>
+
+            {/* Current Play Callout Strip + Sim Action Buttons */}
+            <div className="draft-subpanel p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex-1 min-w-[240px]">
+                <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span className="font-tech text-[11px] font-bold px-2 py-0.5 rounded-[2px] bg-[#14171A] text-[#FAFBF9]">
+                    {downDistLabel} • {ballSpotLabel}
+                  </span>
+                  <span className="font-tech text-[11px] font-bold px-2 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]">
+                    {currentPlay.playType.toUpperCase()} • {currentPlay.yardsGained >= 0 ? `+${currentPlay.yardsGained}` : currentPlay.yardsGained} YDS
+                  </span>
+                  {currentPlay.isFirstDown && (
+                    <span className="font-tech text-[11px] font-bold px-2 py-0.5 rounded-[2px] bg-[#B45309]/12 text-[#B45309] border border-[#B45309]">
+                      1ST DOWN
+                    </span>
+                  )}
+                  {currentPlay.isTouchdown && (
+                    <span className="font-tech text-[11px] font-bold px-2.5 py-0.5 rounded-[2px] bg-[#C81E35] text-[#FAFBF9]">
+                      TOUCHDOWN
+                    </span>
+                  )}
+                  {currentPlay.counterTriggered && (
+                    <span className="font-tech text-[11px] font-bold px-2.5 py-0.5 rounded-[2px] bg-[#15803D] text-[#FAFBF9] flex items-center gap-1">
+                      <Zap className="w-3 h-3 fill-current" />
+                      COUNTER: {currentPlay.counterTriggered}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm font-semibold text-[#14171A] leading-relaxed">
+                  {currentPlay.description}
+                </p>
+              </div>
 
           {/* Simulation Controls */}
           {(phase === 'first_half' || phase === 'second_half') && (
@@ -604,6 +630,8 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
           )}
         </div>
       </div>
+        );
+      })()}
 
       {/* HALFTIME LOCKER ROOM ADJUSTMENTS PANEL (1 OFFENSE + 1 DEFENSE) */}
       {phase === 'halftime' && (
