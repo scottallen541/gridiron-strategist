@@ -618,7 +618,7 @@ function runHalfSimulation(
 
   let currentQuarter: number = startQuarter;
   let secondsRemainingInQuarter = 900;
-  const maxDriveLimit = endQuarter === 2 ? 16 : 32;
+  const maxDriveLimit = endQuarter === 2 ? 22 : 44;
 
   while (currentQuarter <= endQuarter && state.driveCount < maxDriveLimit) {
     state.driveCount++;
@@ -665,35 +665,10 @@ function runHalfSimulation(
     let driveSnapCount = 0;
     let driveActive = true;
 
-    while (driveActive && secondsRemainingInQuarter > 0) {
+    while (driveActive && secondsRemainingInQuarter > 0 && currentQuarter <= endQuarter) {
       driveSnapCount++;
 
-      // Tempo clock runoff
-      let playDuration = Math.floor(29 + Math.random() * 14);
-      if (offGp.tempo === 'Turbo (No-Huddle / Tempo Trap)') playDuration = Math.floor(19 + Math.random() * 9);
-      else if (offGp.tempo === 'Up-Tempo (Hurry-Up)') playDuration = Math.floor(23 + Math.random() * 10);
-      else if (isOffChewClock) playDuration = Math.floor(37 + Math.random() * 9);
-
-      const actualElapsed = Math.min(playDuration, secondsRemainingInQuarter);
-      secondsRemainingInQuarter -= playDuration;
-      driveSeconds += actualElapsed;
-      if (offenseTeam.id === homeTeam.id) state.homePossessionSecs += actualElapsed;
-      else state.awayPossessionSecs += actualElapsed;
-
-      if (secondsRemainingInQuarter <= 0) {
-        if (currentQuarter < endQuarter) {
-          currentQuarter++;
-          secondsRemainingInQuarter = 900;
-        } else {
-          currentQuarter = endQuarter + 1;
-          secondsRemainingInQuarter = 0;
-          driveActive = false;
-          driveResult = endQuarter === 2 ? 'End of Half' : 'End of Game';
-          break;
-        }
-      }
-
-      const timeStr = `${Math.floor(secondsRemainingInQuarter / 60)}:${(secondsRemainingInQuarter % 60).toString().padStart(2, '0')}`;
+      const snapQuarter = currentQuarter;
       const isRedZone = yardLine >= 80;
       const snapDown = down;
       const snapDistance = distance;
@@ -819,6 +794,7 @@ function runHalfSimulation(
       let isTurnover = false;
       let isSack = false;
       let isExplosive = false;
+      let isIncompletePass = false;
       let pointsScored = 0;
       let counterTriggered: string | undefined = undefined;
       let description = '';
@@ -987,15 +963,15 @@ function runHalfSimulation(
           if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
           const dampQbEdge = Math.tanh(qbRunEdge / 13) * 13;
-          yardsGained = Math.round(expectedBase + dampQbEdge * 0.30 + (Math.random() + Math.random() - 1) * spreadVar);
+          yardsGained = Math.round((expectedBase - 0.65) + dampQbEdge * 0.22 + (Math.random() + Math.random() - 1) * spreadVar);
 
           const qbBreakaway = clamp(
-            0.04 + (qb.attributes.speed - 84) * 0.005 + qbRunEdge * 0.0045 - (spyActive ? 0.025 : 0),
-            0.01,
-            0.20
+            0.028 + (qb.attributes.speed - 85) * 0.0035 + qbRunEdge * 0.003 - (spyActive ? 0.02 : 0),
+            0.008,
+            0.12
           );
           if (yardsGained >= 4 && Math.random() < qbBreakaway) {
-            yardsGained += Math.floor(9 + Math.max(0, qb.attributes.speed - 80) * 0.6 + Math.random() * 15);
+            yardsGained += Math.floor(8 + Math.max(0, qb.attributes.speed - 82) * 0.45 + Math.random() * 11);
             isExplosive = yardsGained >= 20;
           }
           yardsGained = Math.min(100 - yardLine, Math.max(minYards, yardsGained));
@@ -1170,17 +1146,17 @@ function runHalfSimulation(
           if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
           const dampRunEdge = Math.tanh(runEval.totalEdge / 13) * 13;
-          const expectedYards = 3.8 + dampRunEdge * 0.24;
-          const variance = (Math.random() + Math.random() - 1) * 4.4;
+          const expectedYards = 3.15 + dampRunEdge * 0.17;
+          const variance = (Math.random() + Math.random() - 1) * 4.2;
           yardsGained = Math.round(expectedYards + variance);
 
           const breakawayChance = clamp(
-            0.032 + ((currentRb.attributes.speed - 85) * 0.004) + (runEval.totalEdge * 0.0045),
-            0.008,
-            0.16
+            0.024 + ((currentRb.attributes.speed - 86) * 0.0028) + (runEval.totalEdge * 0.0025),
+            0.006,
+            0.095
           );
           if (yardsGained >= 4 && Math.random() < breakawayChance) {
-            yardsGained += Math.floor(10 + Math.max(0, currentRb.attributes.speed - 78) * 0.55 + Math.random() * 14);
+            yardsGained += Math.floor(8 + Math.max(0, currentRb.attributes.speed - 82) * 0.40 + Math.random() * 11);
             isExplosive = yardsGained >= 20;
           }
 
@@ -1188,9 +1164,9 @@ function runHalfSimulation(
           const tackler = selectRunTackler(defenseTeam, activeDefShell, yardsGained, activeDefSubs);
 
           const fumbleProb = clamp(
-            0.012 + ((tackler.attributes.hitPower ?? 75) - (currentRb.attributes.carrying ?? 82)) * 0.0008,
-            0.004,
-            0.035
+            0.016 + ((tackler.attributes.hitPower ?? 75) - (currentRb.attributes.carrying ?? 82)) * 0.0009,
+            0.006,
+            0.042
           );
           const isFumble = Math.random() < fumbleProb;
 
@@ -1281,7 +1257,7 @@ function runHalfSimulation(
         });
 
         const qbEscapeTrait = (qb.attributes.awareness * 0.55 + qb.attributes.agility * 0.45 - 80) * 0.0018;
-        const baseSackChance = clamp(0.056 - Math.tanh(passPro.edge / 14) * 0.040 - qbEscapeTrait, 0.015, 0.135);
+        const baseSackChance = clamp(0.082 - Math.tanh(passPro.edge / 14) * 0.044 - qbEscapeTrait, 0.028, 0.16);
         const sackChance = isScreenPlay ? baseSackChance * 0.12 : baseSackChance;
         const pressureChance = clamp(0.25 - Math.tanh(passPro.edge / 15) * 0.16, 0.07, 0.52);
         const isPressured = !isScreenPlay && Math.random() < pressureChance;
@@ -1436,14 +1412,14 @@ function runHalfSimulation(
             description = `[${resolvedGroup} SCREEN JUMPED] INTERCEPTION! ${defender.name} (${defender.attributes.awareness} AWR) reads the ${resolvedGroup} screen and jumps ${qb.name}'s throw to ${target.name}!`;
           } else if (isComp) {
             const dampScreenEdge = Math.tanh(screenEdge / 13) * 13;
-            yardsGained = Math.round(5.4 + dampScreenEdge * 0.44 + (Math.random() + Math.random() - 1) * 5.2);
+            yardsGained = Math.round(4.6 + dampScreenEdge * 0.36 + (Math.random() + Math.random() - 1) * 4.6);
             const screenBreakaway = clamp(
-              0.055 + screenEdge * 0.008 + (target.attributes.speed - 84) * 0.004,
-              0.015,
-              0.26
+              0.04 + screenEdge * 0.006 + (target.attributes.speed - 85) * 0.003,
+              0.012,
+              0.18
             );
             if (yardsGained >= 6 && Math.random() < screenBreakaway) {
-              yardsGained += Math.floor(10 + Math.max(0, target.attributes.speed - 80) * 0.55 + Math.random() * 14);
+              yardsGained += Math.floor(8 + Math.max(0, target.attributes.speed - 82) * 0.45 + Math.random() * 11);
             }
             yardsGained = Math.min(100 - yardLine, Math.max(-3, yardsGained));
             isExplosive = yardsGained >= 20;
@@ -1459,6 +1435,7 @@ function runHalfSimulation(
             const blitzTag = blitzScreenBonus >= 3.5 && yardsGained >= 8 ? ' • BLITZ BEATER' : yardsGained <= 0 ? ' • SNIFFED OUT' : '';
             description = `[${resolvedGroup} SCREEN${blitzTag}] ${qb.name} dumps the ${resolvedGroup} screen to ${target.name} (${target.attributes.agility} AGI / ${target.attributes.speed} SPD) behind convoy blocks for ${yardsGained >= 0 ? '+' : ''}${yardsGained} yd${yardsGained === 1 ? '' : 's'} (tackled by ${screenTackler.name}).`;
           } else {
+            isIncompletePass = true;
             yardsGained = 0;
             description = `[${resolvedGroup} SCREEN] ${defender.name} blows up the ${resolvedGroup} screen path and forces ${qb.name} to throw it at ${target.name}'s feet (incomplete).`;
           }
@@ -1582,10 +1559,10 @@ function runHalfSimulation(
 
           const dampPassEdge = Math.tanh(recMatch.totalEdge / 14) * 14;
           const pressurePenalty = isPressured ? clamp(5.0 - (qb.attributes.awareness - 78) * 0.22, 1.5, 6.5) : 0;
-          const qbAccuracyMod = ((qb.attributes.throwAccuracy ?? 78) - 80 - pressurePenalty) * 0.006;
+          const qbAccuracyMod = ((qb.attributes.throwAccuracy ?? 78) - 80 - pressurePenalty) * 0.0055;
           const compChance = isDeepShot
-            ? clamp(0.41 + dampPassEdge * 0.013 + qbAccuracyMod * 0.9, 0.22, 0.62)
-            : clamp(0.60 + dampPassEdge * 0.0135 + qbAccuracyMod, 0.34, 0.80);
+            ? clamp(0.39 + dampPassEdge * 0.012 + qbAccuracyMod * 0.85, 0.22, 0.58)
+            : clamp(0.58 + dampPassEdge * 0.0115 + qbAccuracyMod, 0.34, 0.76);
 
           playMatchupEdgeForUser = isUserDrive ? recMatch.totalEdge : -recMatch.totalEdge;
           if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
@@ -1597,14 +1574,14 @@ function runHalfSimulation(
           const roll = Math.random();
           const isComp = roll < compChance;
           const deepIntRiskMod = isDeepShot
-            ? (0.014 + (defGp.defensivePrimaryCoverage === 'Cover 4 Quarters' ? 0.020 : defGp.defensivePrimaryCoverage === 'Cover 2 Zone' ? 0.012 : 0))
+            ? (0.018 + (defGp.defensivePrimaryCoverage === 'Cover 4 Quarters' ? 0.022 : defGp.defensivePrimaryCoverage === 'Cover 2 Zone' ? 0.014 : 0))
             : 0;
           const intRisk = clamp(
-            0.018 + Math.max(0, -recMatch.totalEdge) * 0.0038 + (isPressured ? 0.011 : 0) + (bracketActive ? 0.014 : 0) + ruleIntRiskMod + deepIntRiskMod + (overTargetedPenalty * 0.004) - ((qb.attributes.awareness - 80) * 0.0007),
-            0.006,
-            0.14
+            0.029 + Math.max(0, -recMatch.totalEdge) * 0.0042 + (isPressured ? 0.014 : 0) + (bracketActive ? 0.016 : 0) + ruleIntRiskMod + deepIntRiskMod + (overTargetedPenalty * 0.004) - ((qb.attributes.awareness - 80) * 0.0007),
+            0.012,
+            0.16
           );
-          const isInt = !isComp && Math.random() < intRisk * 1.65;
+          const isInt = !isComp && Math.random() < intRisk * 1.95;
 
           if (isInt) {
             isTurnover = true;
@@ -1619,29 +1596,29 @@ function runHalfSimulation(
           } else if (isComp) {
             const airDepth = isDeepShot
               ? clamp(
-                  20 + Math.random() * 17 + ((qb.attributes.throwPower ?? 82) - 82) * 0.28 + Math.max(0, recMatch.totalEdge) * 0.25,
+                  20 + Math.random() * 15 + ((qb.attributes.throwPower ?? 82) - 82) * 0.22 + Math.max(0, recMatch.totalEdge) * 0.20,
                   20,
-                  46
+                  42
                 )
               : clamp(
-                  2.8 + Math.random() * 5.6 + ((qb.attributes.throwPower ?? 82) - 80) * 0.10 + Math.max(0, recMatch.totalEdge) * 0.18,
+                  2.2 + Math.random() * 4.8 + ((qb.attributes.throwPower ?? 82) - 82) * 0.08 + Math.max(0, recMatch.totalEdge) * 0.12,
                   1,
-                  24
+                  19
                 );
             const yacEdge =
               (target.attributes.speed * 0.40 + target.attributes.agility * 0.35 + (target.attributes.breakTackle ?? 68) * 0.25) -
               (defender.attributes.speed * 0.45 + (defender.attributes.tackle ?? 72) * 0.55);
             let yac = isDeepShot
-              ? Math.max(0, Math.round(1.5 + Math.max(0, target.attributes.speed - defender.attributes.speed) * 0.55 + Math.random() * 7))
-              : Math.max(0, Math.round(1.2 + yacEdge * 0.16 + Math.random() * 3.0));
+              ? Math.max(0, Math.round(1.2 + Math.max(0, target.attributes.speed - defender.attributes.speed) * 0.45 + Math.random() * 5.5))
+              : Math.max(0, Math.round(0.8 + yacEdge * 0.12 + Math.random() * 2.4));
 
             const totalExplosiveChance = clamp(
-              0.032 + yacEdge * 0.004 + recMatch.totalEdge * 0.004 + defCoherence.defExplosiveRiskMod * 0.6 + schemeInteraction.bigPlayVulnerability * 0.6,
-              0.01,
-              0.22
+              0.022 + yacEdge * 0.0028 + recMatch.totalEdge * 0.0028 + defCoherence.defExplosiveRiskMod * 0.45 + schemeInteraction.bigPlayVulnerability * 0.45,
+              0.008,
+              0.13
             );
             if (!isDeepShot && Math.random() < totalExplosiveChance) {
-              yac += Math.floor(8 + Math.max(0, target.attributes.speed - defender.attributes.speed) * 0.6 + Math.random() * 12);
+              yac += Math.floor(6 + Math.max(0, target.attributes.speed - defender.attributes.speed) * 0.45 + Math.random() * 10);
             }
 
             yardsGained = Math.min(100 - yardLine, Math.round(airDepth + yac));
@@ -1668,6 +1645,7 @@ function runHalfSimulation(
               ? `${badge}${qb.name} (${qb.attributes.throwPower} THP) launches deep to ${target.name} (${target.attributes.speed} SPD) over ${defender.name} (${coverageRole}) for +${yardsGained} yds!`
               : `${badge}${qb.name} completes to ${target.name} (${formatHeight(target.heightInches)}, ${target.attributes.routeRunning} RTE) over ${defender.name} (${coverageRole}) for ${yardsGained} yds.`;
           } else {
+            isIncompletePass = true;
             yardsGained = 0;
             const shutdownTag = isDeepShot
               ? (isTwoHighZone ? '[DEEP SHOT CAPPED • 2-HIGH] ' : '[DEEP SHOT INCOMPLETE] ')
@@ -1733,10 +1711,49 @@ function runHalfSimulation(
         driveResult = 'Interception';
       }
 
+      // Authentic NFL Clock Physics: incomplete passes, TDs, turnovers, and out-of-bounds stop the clock!
+      const isOutOfBounds = !isIncompletePass && !isTouchdown && !isTurnover && yardsGained >= 12 && Math.random() < 0.18;
+      let playDuration: number;
+      if (isIncompletePass) {
+        playDuration = Math.floor(6 + Math.random() * 5); // ~8s clock stops
+      } else if (isTouchdown || isTurnover) {
+        playDuration = Math.floor(8 + Math.random() * 5); // ~10s clock stops
+      } else if (isOutOfBounds) {
+        playDuration = Math.floor(10 + Math.random() * 5); // ~12s out of bounds
+      } else {
+        // Running clock in-bounds play (huddle + play)
+        playDuration = Math.floor(31 + Math.random() * 11); // Balanced ~36s
+        if (offGp.tempo === 'Turbo (No-Huddle / Tempo Trap)') playDuration = Math.floor(21 + Math.random() * 8); // ~24.5s
+        else if (offGp.tempo === 'Up-Tempo (Hurry-Up)') playDuration = Math.floor(25 + Math.random() * 9); // ~29s
+        else if (isOffChewClock) playDuration = Math.floor(37 + Math.random() * 9); // ~41s
+      }
+
+      const actualElapsed = Math.min(playDuration, secondsRemainingInQuarter);
+      secondsRemainingInQuarter -= actualElapsed;
+      driveSeconds += actualElapsed;
+      if (offenseTeam.id === homeTeam.id) state.homePossessionSecs += actualElapsed;
+      else state.awayPossessionSecs += actualElapsed;
+
+      const timeStr = `${Math.floor(secondsRemainingInQuarter / 60)}:${(secondsRemainingInQuarter % 60).toString().padStart(2, '0')}`;
+
+      if (secondsRemainingInQuarter <= 0) {
+        if (currentQuarter < endQuarter) {
+          currentQuarter++;
+          secondsRemainingInQuarter = 900;
+        } else {
+          currentQuarter = endQuarter + 1;
+          secondsRemainingInQuarter = 0;
+          driveActive = false;
+          if (!isTouchdown && !isTurnover) {
+            driveResult = endQuarter === 2 ? 'End of Half' : 'End of Game';
+          }
+        }
+      }
+
       // Push the regular scrimmage play FIRST so 4th down doesn't clobber 3rd down description/stats!
       drivePlays.push({
         playId: `play_${state.driveCount}_${drivePlays.length + 1}`,
-        quarter: currentQuarter,
+        quarter: snapQuarter,
         timeRemaining: timeStr,
         down: snapDown,
         distance: snapDistance,
@@ -1837,10 +1854,27 @@ function runHalfSimulation(
           fourthDesc = `${offenseTeam.name} punts the ball away on 4th & ${distance}.`;
         }
 
+        const fourthClock = Math.min(Math.floor(7 + Math.random() * 5), secondsRemainingInQuarter);
+        secondsRemainingInQuarter -= fourthClock;
+        driveSeconds += fourthClock;
+        if (offenseTeam.id === homeTeam.id) state.homePossessionSecs += fourthClock;
+        else state.awayPossessionSecs += fourthClock;
+        const fourthTimeStr = `${Math.floor(secondsRemainingInQuarter / 60)}:${(secondsRemainingInQuarter % 60).toString().padStart(2, '0')}`;
+        if (secondsRemainingInQuarter <= 0) {
+          if (currentQuarter < endQuarter) {
+            currentQuarter++;
+            secondsRemainingInQuarter = 900;
+          } else {
+            currentQuarter = endQuarter + 1;
+            secondsRemainingInQuarter = 0;
+            driveActive = false;
+          }
+        }
+
         drivePlays.push({
           playId: `play_${state.driveCount}_${drivePlays.length + 1}`,
-          quarter: currentQuarter,
-          timeRemaining: timeStr,
+          quarter: snapQuarter,
+          timeRemaining: fourthTimeStr,
           down: 4,
           distance,
           yardLine,
@@ -1856,7 +1890,7 @@ function runHalfSimulation(
           involvedPlayers: {},
           scoreChange: { homeScore: state.homeScore, awayScore: state.awayScore },
           statDeltas: fourthDeltas,
-          possessionSecs: 0,
+          possessionSecs: fourthClock,
           pointsScored: fourthPts,
         });
       }
