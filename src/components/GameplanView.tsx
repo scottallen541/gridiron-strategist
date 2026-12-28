@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { GadgetRusherUsage, Gameplan, ScoutingReport, SkillPlayerTouchTarget, WeeklyInstallPlay } from '../types/gameplan';
+import {
+  GadgetRusherUsage,
+  Gameplan,
+  QbRunStyle,
+  ScoutingReport,
+  ScreenTargetGroup,
+  SkillPlayerTouchTarget,
+  WeeklyInstallPlay,
+} from '../types/gameplan';
 import { Team } from '../types/team';
 import { CoachProfile } from '../types/coach';
 import { formatHeight } from '../types/player';
@@ -124,6 +132,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
 
   const rb1Carries = getTouch(rb1.id)?.targetCarries ?? 18;
   const rb2Carries = getTouch(rb2.id)?.targetCarries ?? 7;
+  const rb1PassShare = getTouch(rb1.id)?.targetSharePercent ?? 10;
   const wr1Share = getTouch(wr1.id)?.targetSharePercent ?? 28;
   const wr2Share = getTouch(wr2.id)?.targetSharePercent ?? 20;
   const wr3Share = getTouch(wr3.id)?.targetSharePercent ?? 14;
@@ -131,6 +140,56 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
   const te1Share = getTouch(te1.id)?.targetSharePercent ?? 18;
   const te2Share = getTouch(te2.id)?.targetSharePercent ?? 10;
   const redzoneTargetId = gameplan.skillTouches?.find(t => t.redzonePriority)?.playerId || wr1.id;
+
+  // Designed QB Runs (smart default for mobile QBs in Pistol/RPO, fully overridable 0-14)
+  const isOptionPlaybook =
+    gameplan.offensivePlaybookId === 'pb_bal' || gameplan.offensivePlaybookId === 'pb_phi';
+  const defaultQbCarries =
+    isOptionPlaybook && qb.attributes.speed >= 82
+      ? 6
+      : qb.attributes.speed >= 86
+        ? 3
+        : 0;
+  const qbRunCarries =
+    gameplan.qbRunPlan !== undefined ? gameplan.qbRunPlan.targetCarries : defaultQbCarries;
+  const qbRunStyle: QbRunStyle =
+    gameplan.qbRunPlan?.style ||
+    (qb.weightLbs >= 230 && (qb.attributes.breakTackle ?? 70) >= 78
+      ? 'QB Power / Counter'
+      : 'Read Option / Zone Read');
+
+  const updateQbRunPlan = (patch: { targetCarries?: number; style?: QbRunStyle }) => {
+    onUpdateGameplan({
+      ...gameplan,
+      qbRunPlan: {
+        targetCarries: patch.targetCarries ?? qbRunCarries,
+        style: patch.style ?? qbRunStyle,
+      },
+    });
+  };
+
+  // Screen Game Plan (by position group: RB / WR / TE / Mixed)
+  const screenTarget = gameplan.screenPlan?.targetScreens ?? 2;
+  const screenGroup: ScreenTargetGroup = gameplan.screenPlan?.targetGroup || 'Mixed (WR/RB/TE)';
+
+  const updateScreenPlan = (patch: { targetScreens?: number; targetGroup?: ScreenTargetGroup }) => {
+    onUpdateGameplan({
+      ...gameplan,
+      screenPlan: {
+        targetScreens: patch.targetScreens ?? screenTarget,
+        targetGroup: patch.targetGroup ?? screenGroup,
+      },
+    });
+  };
+
+  // Deep Shot Target Per Game (20+ Air Yards)
+  const deepShotTarget = gameplan.deepShotTarget ?? 3;
+  const updateDeepShotTarget = (nextShots: number) => {
+    onUpdateGameplan({
+      ...gameplan,
+      deepShotTarget: nextShots,
+    });
+  };
 
   // Default gadget candidate prefers fastest WR/TE (e.g. Xavier Worthy, Deebo, Tyreek, Jayden Reed)
   const defaultGadgetCandidate =
@@ -167,6 +226,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
   const updateTouchTargets = (patch: {
     rb1Carries?: number;
     rb2Carries?: number;
+    rb1PassShare?: number;
     wr1Share?: number;
     wr2Share?: number;
     wr3Share?: number;
@@ -177,6 +237,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
   }) => {
     const nextRb1 = patch.rb1Carries ?? rb1Carries;
     const nextRb2 = patch.rb2Carries ?? rb2Carries;
+    const nextRb1Pass = patch.rb1PassShare ?? rb1PassShare;
     const nextWr1 = patch.wr1Share ?? wr1Share;
     const nextWr2 = patch.wr2Share ?? wr2Share;
     const nextWr3 = patch.wr3Share ?? wr3Share;
@@ -186,7 +247,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
     const nextRz = patch.redzoneTargetId ?? redzoneTargetId;
 
     const updatedTouches: SkillPlayerTouchTarget[] = [
-      { playerId: rb1.id, playerName: rb1.name, position: 'RB', depthOrder: 1, overall: rb1.overall, targetCarries: nextRb1, redzonePriority: nextRz === rb1.id },
+      { playerId: rb1.id, playerName: rb1.name, position: 'RB', depthOrder: 1, overall: rb1.overall, targetCarries: nextRb1, targetSharePercent: nextRb1Pass, redzonePriority: nextRz === rb1.id },
       { playerId: rb2.id, playerName: rb2.name, position: 'RB', depthOrder: 2, overall: rb2.overall, targetCarries: nextRb2, redzonePriority: nextRz === rb2.id },
       { playerId: wr1.id, playerName: wr1.name, position: 'WR', depthOrder: 1, overall: wr1.overall, targetSharePercent: nextWr1, redzonePriority: nextRz === wr1.id },
       { playerId: wr2.id, playerName: wr2.name, position: 'WR', depthOrder: 2, overall: wr2.overall, targetSharePercent: nextWr2, redzonePriority: nextRz === wr2.id },
@@ -1244,7 +1305,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
           <div className="draft-subpanel p-4 space-y-4">
             <h4 className="font-heading text-xs font-bold text-[#4E565E] uppercase tracking-wider flex items-center gap-1.5">
               <TrendingUp className="w-3.5 h-3.5 text-[#C81E35]" />
-              <span>Backfield &amp; Gadget Rushing Distribution</span>
+              <span>Backfield, QB Run &amp; Gadget Rushing Distribution</span>
             </h4>
 
             <div className="space-y-1.5">
@@ -1285,6 +1346,76 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 onChange={(e) => updateTouchTargets({ rb2Carries: Number(e.target.value) })}
                 className="w-full cursor-pointer"
               />
+            </div>
+
+            {/* DESIGNED QB RUN PACKAGE */}
+            <div className="space-y-2.5 pt-3.5 border-t-2 border-dashed border-[#C8D0C5]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <FastForward className="w-3.5 h-3.5 text-[#C81E35]" />
+                  <span className="font-heading text-xs font-bold uppercase tracking-wider text-[#14171A]">
+                    Designed QB Runs — {qb.name}
+                  </span>
+                </div>
+                <span
+                  className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] border shrink-0 ${
+                    qbRunCarries > 0
+                      ? 'bg-[#C81E35]/10 text-[#C81E35] border-[#C81E35]'
+                      : 'bg-[#E7EBE4] text-[#4E565E] border-[#C8D0C5]'
+                  }`}
+                >
+                  {qbRunCarries > 0 ? `${qbRunCarries} CAR` : 'POCKET (0)'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] gap-2">
+                <span className="font-tech text-[#4E565E]">
+                  {formatHeight(qb.heightInches)}, {qb.weightLbs} lbs • {qb.attributes.speed} SPD / {qb.attributes.agility} AGI / {qb.attributes.breakTackle} BTK
+                </span>
+                <span className="font-tech text-[10px] font-bold text-[#C81E35] shrink-0">
+                  {qbRunCarries === 0 ? 'SCRAMBLES ONLY' : `${qbRunCarries} DESIGNED CAR`}
+                </span>
+              </div>
+
+              <input
+                type="range"
+                min="0"
+                max="14"
+                value={qbRunCarries}
+                onChange={(e) => updateQbRunPlan({ targetCarries: Number(e.target.value) })}
+                className="w-full cursor-pointer"
+              />
+
+              <div>
+                <label className="font-tech text-[10px] font-bold uppercase text-[#4E565E] block mb-1">
+                  Designed QB Run Concept
+                </label>
+                <select
+                  value={qbRunStyle}
+                  onChange={(e) => updateQbRunPlan({ style: e.target.value as QbRunStyle })}
+                  className={selectClass}
+                >
+                  <option value="Read Option / Zone Read">Read Option / Zone Read (Pistol &amp; Gun)</option>
+                  <option value="QB Power / Counter">QB Power / Counter (Downhill + Mass)</option>
+                  <option value="Designed Bootleg / QB Sweep">Designed Bootleg / QB Sweep (Perimeter)</option>
+                </select>
+              </div>
+
+              {isEasy && (
+                <p className="font-tech text-[10px] text-[#4E565E] leading-snug">
+                  {qbRunStyle === 'Read Option / Zone Read' &&
+                    'Synergizes with Pistol Spread Option & RPO playbooks (+edge). Powered by QB SPD/AGI/AWR + OL run block. Countered by QB Contain/Spy.'}
+                  {qbRunStyle === 'QB Power / Counter' &&
+                    'Turns big athletic QBs (230+ lbs, high BTK/STR) into downhill hammer runners — crushes light Nickel/Dime boxes. High volume (>8 CAR) raises fumble risk.'}
+                  {qbRunStyle === 'Designed Bootleg / QB Sweep' &&
+                    'Attacks the edge with QB SPD + AGI vs Base heavy fronts. Strung out by fast Dime/QB Spy units.'}
+                </p>
+              )}
+              {isMedium && (
+                <p className="font-tech text-[10px] text-[#4E565E] leading-snug">
+                  Controls designed QB keeper volume separately from organic pressured scrambles. Heavy volume increases contact &amp; fumble risk.
+                </p>
+              )}
             </div>
 
             {/* GADGET RUSHER (NON-RB DESIGNED CARRIES) */}
@@ -1593,6 +1724,27 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                   </div>
                 );
               })()}
+
+              {/* RB1 PASS TARGETS */}
+              <div className="pt-2.5 border-t border-dashed border-[#C8D0C5]">
+                <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                  <div>
+                    <span className="font-heading font-bold uppercase text-[#14171A]">RB1: {rb1.name} (Pass Targets)</span>
+                    <span className="font-tech text-[10px] text-[#4E565E] ml-1.5">
+                      {formatHeight(rb1.heightInches)}, {rb1.attributes.catching} CTH / {rb1.attributes.routeRunning} RTE / {rb1.attributes.speed} SPD
+                    </span>
+                  </div>
+                  <span className="font-tech font-bold text-[#1D4ED8] shrink-0">{rb1PassShare}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="2"
+                  max="26"
+                  value={rb1PassShare}
+                  onChange={(e) => updateTouchTargets({ rb1PassShare: Number(e.target.value) })}
+                  className="w-full cursor-pointer"
+                />
+              </div>
             </div>
 
             <div className="pt-3 border-t border-[#C8D0C5]">
@@ -1613,6 +1765,146 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 <option value={rb1.id}>{rb1.name} (RB1 • {rb1.weightLbs} lbs, {rb1.attributes.breakTackle} BTK)</option>
               </select>
             </div>
+          </div>
+        </div>
+
+        {/* PASS CONCEPT CALLSHEET: SCREEN GAME (BY POSITION GROUP) & DEEP SHOTS (20+ AIR YDS) */}
+        <div className="px-5 pb-5 grid grid-cols-1 md:grid-cols-2 gap-5">
+          {/* SCREEN PLAYS TARGET (WR / RB / TE / MIXED) */}
+          <div className="draft-subpanel p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-heading text-xs font-bold text-[#14171A] uppercase tracking-wider flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                <span>Screen Game Targets (Position Group)</span>
+              </h4>
+              <span
+                className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] border shrink-0 ${
+                  screenTarget > 0
+                    ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]'
+                    : 'bg-[#E7EBE4] text-[#4E565E] border-[#C8D0C5]'
+                }`}
+              >
+                {screenTarget > 0 ? `${screenTarget} SCR / GM` : 'OFF'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 'RB Screens', short: 'RB', sub: 'RB1 / RB2' },
+                  { id: 'WR Screens', short: 'WR', sub: 'WR Room' },
+                  { id: 'TE Screens', short: 'TE', sub: 'TE Room' },
+                  { id: 'Mixed (WR/RB/TE)', short: 'MIXED', sub: 'WR/RB/TE' },
+                ] as { id: ScreenTargetGroup; short: string; sub: string }[]
+              ).map((opt) => {
+                const active = screenGroup === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateScreenPlan({ targetGroup: opt.id })}
+                    className={`px-2 py-1.5 rounded-[2px] border text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#14171A] text-[#FAFBF9] border-[#14171A]'
+                        : 'bg-[#FAFBF9] text-[#14171A] border-[#C8D0C5] hover:border-[#1C2127]'
+                    }`}
+                  >
+                    <div className="font-heading text-[11px] font-bold uppercase leading-tight">{opt.short}</div>
+                    <div className={`font-tech text-[9px] leading-tight ${active ? 'text-[#C8D0C5]' : 'text-[#4E565E]'}`}>
+                      {opt.sub}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-tech text-[10px] text-[#4E565E] uppercase font-bold">
+                  Target Screens Per Game ({screenGroup})
+                </span>
+                <span className="font-tech text-xs font-bold text-[#1D4ED8] shrink-0">
+                  {screenTarget} / GM
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="10"
+                value={screenTarget}
+                onChange={(e) => updateScreenPlan({ targetScreens: Number(e.target.value) })}
+                className="w-full cursor-pointer"
+              />
+            </div>
+
+            {isEasy && (
+              <p className="font-tech text-[10px] text-[#4E565E] leading-snug">
+                Distributes screens across the entire selected position group (not one player). Destroys Aggressive/House Blitz &amp; Man coverage; countered by Conservative 4-man rush &amp; Cover 2 hard flats.
+              </p>
+            )}
+            {isMedium && (
+              <p className="font-tech text-[10px] text-[#4E565E] leading-snug">
+                Calls designed screens across the selected position group to neutralize heavy pass rushers and create YAC behind OL convoy blocks.
+              </p>
+            )}
+          </div>
+
+          {/* DEEP SHOTS TARGET PER GAME (20+ AIR YARDS) */}
+          <div className="draft-subpanel p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-heading text-xs font-bold text-[#14171A] uppercase tracking-wider flex items-center gap-1.5">
+                <Crosshair className="w-3.5 h-3.5 text-[#C81E35]" />
+                <span>Vertical Deep Shots (20+ Air Yards)</span>
+              </h4>
+              <span
+                className={`font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] border shrink-0 ${
+                  deepShotTarget > 0
+                    ? 'bg-[#C81E35]/10 text-[#C81E35] border-[#C81E35]'
+                    : 'bg-[#E7EBE4] text-[#4E565E] border-[#C8D0C5]'
+                }`}
+              >
+                {deepShotTarget > 0 ? `${deepShotTarget} SHOTS / GM` : 'CONSERVATIVE (0)'}
+              </span>
+            </div>
+
+            <div className="bg-[#E7EBE4]/60 border border-[#C8D0C5] rounded-[2px] px-2.5 py-1.5 font-tech text-[10px] text-[#14171A] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                QB {qb.name}: <strong>{qb.attributes.throwPower} THP</strong> / <strong>{qb.attributes.throwAccuracy} THA</strong>
+              </span>
+              <span className="text-[#4E565E]">
+                Burners: {wr1.name.split(' ').slice(-1)[0]} ({wr1.attributes.speed} SPD), {wr2.name.split(' ').slice(-1)[0]} ({wr2.attributes.speed} SPD)
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-tech text-[10px] text-[#4E565E] uppercase font-bold">
+                  Target Deep Shots Per Game
+                </span>
+                <span className="font-tech text-xs font-bold text-[#C81E35] shrink-0">
+                  {deepShotTarget} / GM
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="10"
+                value={deepShotTarget}
+                onChange={(e) => updateDeepShotTarget(Number(e.target.value))}
+                className="w-full cursor-pointer"
+              />
+            </div>
+
+            {isEasy && (
+              <p className="font-tech text-[10px] text-[#4E565E] leading-snug">
+                Hunts 20–45+ yd bombs vs Cover 1 Man, Cover 3 Sky &amp; Cover 0. Requires extra pass-pro hold time (Play Action helps) and carries elevated INT risk into 2-high Cover 4 / Cover 2 shells.
+              </p>
+            )}
+            {isMedium && (
+              <p className="font-tech text-[10px] text-[#4E565E] leading-snug">
+                Dial up vertical 20+ air-yard shots. Longer dropbacks test pass protection and downfield safety shells.
+              </p>
+            )}
           </div>
         </div>
       </div>

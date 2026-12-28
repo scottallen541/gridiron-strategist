@@ -96,7 +96,7 @@ export interface SkillPlayerTouchTarget {
   depthOrder: number;
   overall: number;
   targetCarries?: number; // For RBs (e.g. 18-24)
-  targetSharePercent?: number; // For WR/TE (e.g. 28%)
+  targetSharePercent?: number; // For WR/TE/RB1 pass targets (e.g. 28%)
   redzonePriority: boolean;
   thirdDownDesignation?: boolean;
 }
@@ -127,6 +127,27 @@ export interface GadgetRusherPlan {
   usageStyle: GadgetRusherUsage;
 }
 
+export type QbRunStyle =
+  | 'Read Option / Zone Read'
+  | 'QB Power / Counter'
+  | 'Designed Bootleg / QB Sweep';
+
+export interface QbRunPlan {
+  targetCarries: number; // 0 to 14 designed QB carries per game
+  style: QbRunStyle;
+}
+
+export type ScreenTargetGroup =
+  | 'RB Screens'
+  | 'WR Screens'
+  | 'TE Screens'
+  | 'Mixed (WR/RB/TE)';
+
+export interface ScreenGamePlan {
+  targetScreens: number; // 0 to 10 designed screen plays per game
+  targetGroup: ScreenTargetGroup;
+}
+
 export interface Gameplan {
   teamId: string;
   week: number;
@@ -145,8 +166,11 @@ export interface Gameplan {
 
   // Touches & Distribution
   skillTouches: SkillPlayerTouchTarget[];
+  qbRunPlan?: QbRunPlan;
   gadgetRusher?: GadgetRusherPlan;
   tightEnd2TargetSharePercent?: number;
+  screenPlan?: ScreenGamePlan;
+  deepShotTarget?: number; // 0 to 10 designed vertical deep shots (20+ air yards) per game
   
   // Weekly Installs (Max active slots determined by Coach Prep Skill: 1 to 5)
   maxInstallSlots: number;
