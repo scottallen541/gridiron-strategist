@@ -50,11 +50,91 @@ export interface MaddenPlaybook {
   maddenStrengths: string[];
 }
 
+export type SubRotationLevel =
+  | 'Workhorse'
+  | 'Balanced'
+  | 'Heavy Rotation'
+  | 'Wave / Committee';
+
+export interface PositionSubRotation {
+  rb: SubRotationLevel;
+  wr: SubRotationLevel;
+  te: SubRotationLevel;
+  dl: SubRotationLevel;
+  lb: SubRotationLevel;
+  db: SubRotationLevel;
+}
+
+export const DEFAULT_SUB_ROTATION: PositionSubRotation = {
+  rb: 'Balanced',
+  wr: 'Balanced',
+  te: 'Balanced',
+  dl: 'Balanced',
+  lb: 'Balanced',
+  db: 'Workhorse',
+};
+
+export const SUB_ROTATION_PROFILES: Record<
+  SubRotationLevel,
+  {
+    label: string;
+    shortLabel: string;
+    starterPct: number;
+    backupPct: number;
+    backupSnapChance: number;
+    lateFatiguePenalty: number;
+    freshnessBonus: number;
+    description: string;
+  }
+> = {
+  Workhorse: {
+    label: 'Workhorse (~92% Starters)',
+    shortLabel: 'Workhorse',
+    starterPct: 92,
+    backupPct: 8,
+    backupSnapChance: 0.08,
+    lateFatiguePenalty: 2.8,
+    freshnessBonus: 0,
+    description: 'Maximizes starter snaps, but builds heavy 2nd-half fatigue and barely plays backups.',
+  },
+  Balanced: {
+    label: 'Balanced (~78% Starters)',
+    shortLabel: 'Balanced',
+    starterPct: 78,
+    backupPct: 22,
+    backupSnapChance: 0.22,
+    lateFatiguePenalty: 1.2,
+    freshnessBonus: 0.6,
+    description: 'Standard NFL breather rotation — keeps starters steady while mixing in #2/#3 depth.',
+  },
+  'Heavy Rotation': {
+    label: 'Heavy Rotation (~64% Starters)',
+    shortLabel: 'Heavy',
+    starterPct: 64,
+    backupPct: 36,
+    backupSnapChance: 0.36,
+    lateFatiguePenalty: 0.3,
+    freshnessBonus: 1.6,
+    description: 'Frequent sub waves keep starters fresh in Q4 while backups log substantial snaps & stats.',
+  },
+  'Wave / Committee': {
+    label: 'Hockey Waves / Committee (~52% Starters)',
+    shortLabel: 'Waves',
+    starterPct: 52,
+    backupPct: 48,
+    backupSnapChance: 0.48,
+    lateFatiguePenalty: 0,
+    freshnessBonus: 2.2,
+    description: 'Full committee rotation — zero fatigue wear and maximum 4th-quarter burst, heavily relies on bench depth.',
+  },
+};
+
 export interface SeasonStrategyPlan {
   offensivePlaybook: MaddenPlaybook;
   defensivePlaybook: MaddenPlaybook;
   basePersonnel: PersonnelPackage;
   tempo: TempoStrategy;
+  subRotation?: PositionSubRotation;
   subStrategyRules: SubStrategyRule[];
   tightEndFlexMismatchActive: boolean; // 12-personnel spread mismatch trap!
   nascarPackageActive: boolean; // speed edge at DT on 3rd down

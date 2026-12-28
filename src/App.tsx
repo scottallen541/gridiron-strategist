@@ -29,7 +29,7 @@ import { CoachTreeView } from './components/CoachTreeView';
 import { CareerOnboardingView, InitialSchemeChoice } from './components/CareerOnboardingView';
 import { OffseasonHubView } from './components/OffseasonHubView';
 import { YardLineRail } from './components/PlayDiagramSvg';
-import { PersonnelPackage, TempoStrategy } from './types/strategy';
+import { DEFAULT_SUB_ROTATION, PersonnelPackage, TempoStrategy } from './types/strategy';
 import confetti from 'canvas-confetti';
 
 export const App: React.FC = () => {
@@ -139,6 +139,7 @@ export const App: React.FC = () => {
     personnelPackage: '11 Personnel (1 TE, 1 RB, 3 WR)',
     formationAlignment: 'Balanced',
     tempo: 'Balanced',
+    subRotation: { ...DEFAULT_SUB_ROTATION },
     activeSubStrategyRuleIds: ['sub_nascar_pass_rush'],
     skillTouches: [],
     maxInstallSlots: 1,
@@ -639,6 +640,7 @@ export const App: React.FC = () => {
       personnelPackage: initialScheme.personnelPackage,
       formationAlignment: initialScheme.formationAlignment,
       tempo: initialScheme.tempo,
+      subRotation: initialScheme.subRotation || { ...DEFAULT_SUB_ROTATION },
       activeSubStrategyRuleIds: ['sub_nascar_pass_rush'],
       skillTouches: [],
       maxInstallSlots: arch === 'Offensive Architect' ? 2 : 1,

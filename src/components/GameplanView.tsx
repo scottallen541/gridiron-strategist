@@ -10,10 +10,19 @@ import {
   DEFAULT_SUB_STRATEGY_RULES,
   getMaxActiveSubRules,
 } from '../data/maddenPlaybooks';
-import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
+import {
+  DEFAULT_SUB_ROTATION,
+  FormationAlignment,
+  PersonnelPackage,
+  PositionSubRotation,
+  SUB_ROTATION_PROFILES,
+  SubRotationLevel,
+  TempoStrategy,
+} from '../types/strategy';
 import {
   OpponentThreat,
   analyzeOpponentThreats,
+  evaluateUnitDepthQuality,
   getEligibleReceiverRoles,
   getSkillPlayers,
   previewGameplanMatchups,
@@ -985,6 +994,118 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               </label>
             </div>
           </div>
+
+          {/* POSITION AUTO-SUB ROTATION FREQUENCY (MADDEN-STYLE DEPTH & STAMINA MANAGEMENT) */}
+          {(() => {
+            const currentRot: PositionSubRotation = gameplan.subRotation || DEFAULT_SUB_ROTATION;
+            const depthMap = evaluateUnitDepthQuality(userTeam);
+            const units: { key: keyof PositionSubRotation; side: 'OFF' | 'DEF'; title: string }[] = [
+              { key: 'dl', side: 'DEF', title: 'Defensive Line (EDGE / DT)' },
+              { key: 'rb', side: 'OFF', title: 'Running Backs (RB)' },
+              { key: 'wr', side: 'OFF', title: 'Wide Receivers (WR)' },
+              { key: 'te', side: 'OFF', title: 'Tight Ends (TE)' },
+              { key: 'lb', side: 'DEF', title: 'Linebackers (LB)' },
+              { key: 'db', side: 'DEF', title: 'Defensive Backs (CB / S)' },
+            ];
+
+            const handleRotUpdate = (unitKey: keyof PositionSubRotation, level: SubRotationLevel) => {
+              onUpdateGameplan({
+                ...gameplan,
+                subRotation: {
+                  ...currentRot,
+                  [unitKey]: level,
+                },
+              });
+            };
+
+            return (
+              <div className="space-y-3 pt-3 border-t border-[#C8D0C5]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-heading text-xs font-bold text-[#14171A] uppercase tracking-wider flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-[#15803D]" />
+                      <span>Position Auto-Sub Rotation Frequency (Freshness vs. Bench Depth)</span>
+                    </span>
+                    <p className="text-[11px] text-[#4E565E] mt-0.5">
+                      Control how aggressively backups rotate in from your Depth Chart. Heavier rotation keeps starters explosive in Q4 and gives bench players real game snaps, stats &amp; Weekly XP.
+                    </p>
+                  </div>
+                  <span className="font-tech text-[10px] font-bold uppercase px-2 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
+                    {isEasy ? 'EASY: DEPTH VERDICTS SHOWN' : difficulty === 'Medium' ? 'MEDIUM: SNAP SPLITS SHOWN' : 'HARD: BLIND DEPTH EVAL'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {units.map(u => {
+                    const level = currentRot[u.key];
+                    const prof = SUB_ROTATION_PROFILES[level];
+                    const depth = depthMap[u.key];
+                    const verdictTone =
+                      depth.verdict.startsWith('Deep')
+                        ? 'text-[#15803D] bg-[#15803D]/10 border-[#15803D]/35'
+                        : depth.verdict.startsWith('Solid')
+                        ? 'text-[#1D4ED8] bg-[#1D4ED8]/10 border-[#1D4ED8]/35'
+                        : 'text-[#B45309] bg-[#B45309]/10 border-[#B45309]/35';
+
+                    return (
+                      <div key={u.key} className="draft-subpanel p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-heading text-xs font-bold uppercase text-[#14171A]">
+                            {u.title}
+                          </span>
+                          <span className={`font-tech text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] border ${
+                            u.side === 'OFF'
+                              ? 'bg-[#1D4ED8]/10 text-[#1D4ED8] border-[#1D4ED8]/35'
+                              : 'bg-[#C81E35]/10 text-[#C81E35] border-[#C81E35]/35'
+                          }`}>
+                            {u.side}
+                          </span>
+                        </div>
+
+                        <select
+                          value={level}
+                          onChange={(e) => handleRotUpdate(u.key, e.target.value as SubRotationLevel)}
+                          className={selectClass}
+                          aria-label={`${u.title} Rotation Frequency`}
+                        >
+                          <option value="Workhorse">Workhorse ({difficulty === 'Hard' ? 'Minimal Subs' : '~92% Starters'})</option>
+                          <option value="Balanced">Balanced ({difficulty === 'Hard' ? 'Standard' : '~78% Starters'})</option>
+                          <option value="Heavy Rotation">Heavy Rotation ({difficulty === 'Hard' ? 'Frequent Subs' : '~64% Starters'})</option>
+                          <option value="Wave / Committee">Wave / Committee ({difficulty === 'Hard' ? 'Full Rotation' : '~52% Starters'})</option>
+                        </select>
+
+                        <div className="font-tech text-[10px] text-[#4E565E] space-y-0.5">
+                          <div>
+                            <strong className="text-[#14171A]">Top:</strong> {depth.startersSummary}
+                          </div>
+                          <div>
+                            <strong className="text-[#14171A]">Subs:</strong> {depth.backupsSummary}
+                          </div>
+                        </div>
+
+                        {difficulty !== 'Hard' && (
+                          <div className="flex items-center justify-between gap-2 font-tech text-[9px] pt-1 border-t border-[#C8D0C5]/70">
+                            <span className="text-[#14171A] font-bold">
+                              {prof.starterPct}% STARTERS / {prof.backupPct}% SUBS
+                            </span>
+                            <span className={prof.lateFatiguePenalty >= 2 ? 'text-[#C81E35] font-bold' : 'text-[#15803D] font-bold'}>
+                              {prof.lateFatiguePenalty >= 2 ? 'HIGH Q4 FATIGUE' : prof.freshnessBonus >= 1.5 ? 'FRESH IN Q4' : 'STEADY'}
+                            </span>
+                          </div>
+                        )}
+
+                        {isEasy && (
+                          <div className={`font-tech text-[9px] font-bold px-2 py-0.5 rounded-[2px] border ${verdictTone}`}>
+                            {depth.verdict} (SUB AVG: {depth.backupAvgOvr})
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Sub-Strategy Matchup Rules (Risk/Reward + Cap + Difficulty-Scaled Intel) */}
           <div className="space-y-3 pt-3 border-t border-[#C8D0C5]">

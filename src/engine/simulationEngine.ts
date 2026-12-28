@@ -12,7 +12,14 @@ import {
   PlayStatDelta,
 } from '../types/game';
 import { CoachProfile } from '../types/coach';
-import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
+import {
+  DEFAULT_SUB_ROTATION,
+  FormationAlignment,
+  PersonnelPackage,
+  PositionSubRotation,
+  SUB_ROTATION_PROFILES,
+  TempoStrategy,
+} from '../types/strategy';
 import { MADDEN_OFFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
 import { applyWeeklyPlayerProgression } from './progressionEngine';
 import {
@@ -617,6 +624,40 @@ function runHalfSimulation(
       const defFatiguePenalty =
         isOffNoHuddle && driveSnapCount >= 5 ? clamp((driveSnapCount - 4) * 0.65, 0, 3.0) : 0;
 
+      // Madden-style Position Auto-Sub Rotation & Stamina/Freshness Physics!
+      const offRot: PositionSubRotation = offGp.subRotation || DEFAULT_SUB_ROTATION;
+      const defRot: PositionSubRotation = defGp.subRotation || DEFAULT_SUB_ROTATION;
+      const quarterFatigueScale =
+        (currentQuarter === 1 ? 0.15 : currentQuarter === 2 ? 0.45 : currentQuarter === 3 ? 0.8 : 1.0) +
+        (driveSnapCount >= 5 ? 0.25 : 0);
+
+      const rbProf = SUB_ROTATION_PROFILES[offRot.rb];
+      const wrProf = SUB_ROTATION_PROFILES[offRot.wr];
+      const teProf = SUB_ROTATION_PROFILES[offRot.te];
+      const dlProf = SUB_ROTATION_PROFILES[defRot.dl];
+      const lbProf = SUB_ROTATION_PROFILES[defRot.lb];
+      const dbProf = SUB_ROTATION_PROFILES[defRot.db];
+
+      // Defenses locked by no-huddle Tempo Trap cannot rotate fresh sub waves on that snap!
+      const useDlSubs = !tempoLockedDefense && Math.random() < dlProf.backupSnapChance;
+      const useLbSubs = !tempoLockedDefense && Math.random() < lbProf.backupSnapChance;
+      const useDbSubs = !tempoLockedDefense && Math.random() < dbProf.backupSnapChance;
+      const activeDefSubs = { dl: useDlSubs, lb: useLbSubs, db: useDbSubs };
+
+      // Freshness edge: starters who get regular breathers stay sharp in Q3/Q4; workhorses wear down!
+      const dlFreshnessMod = useDlSubs
+        ? 0.8 // Fresh backup legs
+        : (dlProf.freshnessBonus - dlProf.lateFatiguePenalty) * quarterFatigueScale;
+      const lbFreshnessMod = useLbSubs
+        ? 0.6
+        : (lbProf.freshnessBonus - lbProf.lateFatiguePenalty) * quarterFatigueScale;
+      const dbFreshnessMod = useDbSubs
+        ? 0.5
+        : (dbProf.freshnessBonus - dbProf.lateFatiguePenalty) * quarterFatigueScale;
+      const rbFreshnessMod = (rbProf.freshnessBonus - rbProf.lateFatiguePenalty) * quarterFatigueScale;
+      const wrFreshnessMod = (wrProf.freshnessBonus - wrProf.lateFatiguePenalty) * quarterFatigueScale;
+      const teFreshnessMod = (teProf.freshnessBonus - teProf.lateFatiguePenalty) * quarterFatigueScale;
+
       // Double-edged Risk/Reward trade-off modifiers for active Tactical Sub-Package Rules!
       const tempoShiftFatigueRisk =
         offRules.includes('sub_tempo_formation_shift') && isOffNoHuddle && driveSnapCount >= 4;
@@ -734,8 +775,11 @@ function runHalfSimulation(
               stopTheRunPriority: defGp.stopTheRunPriority,
               heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
               schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + offRuleRunRiskMod + 1.4,
-              schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + defRuleRunRiskMod + aiDefMod,
+              schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + defRuleRunRiskMod + aiDefMod + (dlFreshnessMod * 0.65 + lbFreshnessMod * 0.35),
               fatiguePenaltyDef: defFatiguePenalty,
+              useDlSubs,
+              useLbSubs,
+              useDbSubs,
             });
 
             playMatchupEdgeForUser = runEval.totalEdge;
@@ -753,7 +797,7 @@ function runHalfSimulation(
             applyStatDelta(playDeltas, gadgetPlayer, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
             state.userGadgetCarries++;
 
-            const gadgetTackler = selectRunTackler(defenseTeam, activeDefShell, yardsGained);
+            const gadgetTackler = selectRunTackler(defenseTeam, activeDefShell, yardsGained, activeDefSubs);
             applyStatDelta(playDeltas, gadgetTackler, defenseTeam.id, { tackles: 1 });
             involvedPlayers.tackler = gadgetTackler.name;
             description = `[GADGET • BACKFIELD] ${gadgetPlayer.name} (${gadgetPlayer.position}, ${gadgetPlayer.attributes.breakTackle} BTK / ${gadgetPlayer.attributes.speed} SPD) lines up at RB and rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} (tackled by ${gadgetTackler.name}).`;
@@ -802,7 +846,7 @@ function runHalfSimulation(
             applyStatDelta(playDeltas, gadgetPlayer, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
             state.userGadgetCarries++;
 
-            const perimeterTackler = yardsGained >= 7 ? selectRunTackler(defenseTeam, activeDefShell, yardsGained) : edgePursuer;
+            const perimeterTackler = yardsGained >= 7 ? selectRunTackler(defenseTeam, activeDefShell, yardsGained, activeDefSubs) : edgePursuer;
             applyStatDelta(playDeltas, perimeterTackler, defenseTeam.id, { tackles: 1 });
             involvedPlayers.tackler = perimeterTackler.name;
 
@@ -812,20 +856,43 @@ function runHalfSimulation(
               : `[GADGET • ${label}] ${gadgetPlayer.name} (${gadgetPlayer.position}, ${gadgetPlayer.attributes.speed} SPD / ${gadgetPlayer.attributes.agility} AGI) turns the corner off motion for +${yardsGained} yd${yardsGained === 1 ? '' : 's'} vs ${activeDefShell} (tackled by ${perimeterTackler.name}).`;
           }
         } else {
-          const rb1Share = isUserDrive ? rb1TargetCarries / Math.max(1, rb1TargetCarries + rb2TargetCarries) : 0.78;
-          const currentRb = Math.random() < rb1Share ? offSkill.rb1 : offSkill.rb2;
+          // RB Rotation Frequency blended with weekly target carries (supports RB1, RB2 & RB3 committee!)
+          const teamRbs = offenseTeam.roster
+            .filter(p => p.position === 'RB')
+            .sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+          const rb3 = teamRbs[2] || offSkill.rb2;
+          const targetRb1Share = isUserDrive ? rb1TargetCarries / Math.max(1, rb1TargetCarries + rb2TargetCarries) : 0.78;
+          const rotationStarterShare = 1 - rbProf.backupSnapChance;
+          const effectiveRb1Share = isUserDrive
+            ? clamp(targetRb1Share * 0.55 + rotationStarterShare * 0.45, 0.42, 0.94)
+            : clamp(rotationStarterShare, 0.50, 0.92);
+
+          let currentRb: Player;
+          let isBackupRbCarry = false;
+          if (Math.random() < effectiveRb1Share) {
+            currentRb = offSkill.rb1;
+          } else {
+            isBackupRbCarry = true;
+            // Heavy Rotation / Wave mixes in RB3 too so 3-deep backfields see real carries!
+            const rb3Chance = offRot.rb === 'Wave / Committee' ? 0.30 : offRot.rb === 'Heavy Rotation' ? 0.18 : 0.06;
+            currentRb = teamRbs.length >= 3 && Math.random() < rb3Chance ? rb3 : offSkill.rb2;
+          }
           scorerRusher = currentRb;
           involvedPlayers.rusher = currentRb.name;
 
+          const activeRbFreshness = isBackupRbCarry ? 0.7 : rbFreshnessMod;
           const runEval = evaluateRunMatchup(offenseTeam, defenseTeam, currentRb, {
             personnel: snapPersonnel,
             alignment: offAlignment,
             defShell: activeDefShell,
             stopTheRunPriority: defGp.stopTheRunPriority,
             heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
-            schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + offRuleRunRiskMod + aiOffMod,
-            schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + defRuleRunRiskMod + aiDefMod,
+            schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + offRuleRunRiskMod + aiOffMod + activeRbFreshness,
+            schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + defRuleRunRiskMod + aiDefMod + (dlFreshnessMod * 0.65 + lbFreshnessMod * 0.35),
             fatiguePenaltyDef: defFatiguePenalty,
+            useDlSubs,
+            useLbSubs,
+            useDbSubs,
           });
 
           playMatchupEdgeForUser = isUserDrive ? runEval.totalEdge : -runEval.totalEdge;
@@ -847,7 +914,7 @@ function runHalfSimulation(
           }
 
           yardsGained = Math.min(100 - yardLine, Math.max(-4, yardsGained));
-          const tackler = selectRunTackler(defenseTeam, activeDefShell, yardsGained);
+          const tackler = selectRunTackler(defenseTeam, activeDefShell, yardsGained, activeDefSubs);
 
           const fumbleProb = clamp(
             0.012 + ((tackler.attributes.hitPower ?? 75) - (currentRb.attributes.carrying ?? 82)) * 0.0008,
@@ -873,11 +940,13 @@ function runHalfSimulation(
           } else {
             const tag = counterTriggered
               ? `[SCHEME: ${counterTriggered}] `
-              : runEval.totalEdge >= 5.0
-                ? `[TRENCH WIN +${runEval.totalEdge.toFixed(1)}] `
-                : runEval.totalEdge <= -5.0
-                  ? `[FRONT STUFFED ${runEval.totalEdge.toFixed(1)}] `
-                  : '';
+              : useDlSubs && yardsGained <= 1
+                ? `[FRESH DL SUB] `
+                : runEval.totalEdge >= 5.0
+                  ? `[TRENCH WIN +${runEval.totalEdge.toFixed(1)}] `
+                  : runEval.totalEdge <= -5.0
+                    ? `[FRONT STUFFED ${runEval.totalEdge.toFixed(1)}] `
+                    : '';
             description = `${tag}${currentRb.name} (${formatHeight(currentRb.heightInches)}, ${currentRb.weightLbs} lbs) rushes for ${yardsGained} yd${yardsGained === 1 ? '' : 's'} vs ${activeDefShell} (tackled by ${tackler.name}).`;
           }
         }
@@ -907,8 +976,9 @@ function runHalfSimulation(
           speedRushActive,
           playActionBonus: offGp.offensiveStyle === 'Play Action Heavy' && offAlignment !== 'Spread / Empty' ? 2.0 : 0,
           schemeOffMod: offCoherence.offPassProMod + offInstallBonus * 0.3 + offFocusPro + offRulePassProRiskMod + aiOffMod * 0.6,
-          schemeDefMod: defCoherence.defPassRushMod + schemeInteraction.passRushMod + defInstallBonus * 0.6 + defFocusRush + defRulePassRushRiskMod + aiDefMod * 0.6,
+          schemeDefMod: defCoherence.defPassRushMod + schemeInteraction.passRushMod + defInstallBonus * 0.6 + defFocusRush + defRulePassRushRiskMod + aiDefMod * 0.6 + dlFreshnessMod,
           fatiguePenaltyDef: defFatiguePenalty,
+          useDlSubs,
         });
 
         const qbEscapeTrait = (qb.attributes.awareness * 0.55 + qb.attributes.agility * 0.45 - 80) * 0.0018;
@@ -928,18 +998,20 @@ function runHalfSimulation(
         if (!canScramble && Math.random() < sackChance) {
           isSack = true;
           yardsGained = -Math.floor(4 + Math.random() * 5 + Math.max(0, -passPro.edge * 0.2));
-          const sacker = selectPassRusherSacker(defenseTeam, defGp.defensiveBlitzRate, speedRushActive);
+          const sacker = selectPassRusherSacker(defenseTeam, defGp.defensiveBlitzRate, speedRushActive, activeDefSubs);
           applyStatDelta(playDeltas, sacker, defenseTeam.id, { sacks: 1, tackles: 1 });
           involvedPlayers.sacker = sacker.name;
 
           playMatchupEdgeForUser = isUserDrive ? passPro.edge : -passPro.edge;
           if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
-          const rushTag = speedRushActive
-            ? '[SPEED RUSH STUNT] '
-            : counterTriggered
-              ? `[SCHEME: ${counterTriggered}] `
-              : `[TRENCH WIN ${Math.abs(passPro.edge).toFixed(1)}] `;
+          const rushTag = useDlSubs
+            ? '[FRESH DL SUB] '
+            : speedRushActive
+              ? '[SPEED RUSH STUNT] '
+              : counterTriggered
+                ? `[SCHEME: ${counterTriggered}] `
+                : `[TRENCH WIN ${Math.abs(passPro.edge).toFixed(1)}] `;
           description = `${rushTag}${sacker.name} (${sacker.attributes.passRush} PMV) collapses pass pro and sacks ${qb.name} for ${yardsGained} yds!`;
         } else if (canScramble) {
           playType = 'Run';
@@ -966,7 +1038,7 @@ function runHalfSimulation(
           yardsGained = Math.min(100 - yardLine, Math.max(-2, Math.round(4.5 + scrambleEdge * 0.42 + (Math.random() * 6 - 2))));
           isExplosive = yardsGained >= 20;
 
-          const scrambleTackler = yardsGained >= 6 ? selectRunTackler(defenseTeam, activeDefShell, yardsGained) : spyLb;
+          const scrambleTackler = yardsGained >= 6 ? selectRunTackler(defenseTeam, activeDefShell, yardsGained, activeDefSubs) : spyLb;
           applyStatDelta(playDeltas, qb, offenseTeam.id, { rushAttempts: 1, rushYards: yardsGained });
           applyStatDelta(playDeltas, scrambleTackler, defenseTeam.id, { tackles: 1 });
           involvedPlayers.tackler = scrambleTackler.name;
@@ -974,7 +1046,7 @@ function runHalfSimulation(
           const spyTag = spyActive && scrambleEdge < 0 ? '[QB SPY CONTAIN] ' : '[SCRAMBLE ESCAPE] ';
           description = `${spyTag}${qb.name} (${qb.attributes.speed} SPD) scrambles against ${spyLb.name} (${spyLb.attributes.speed} SPD) for ${yardsGained} yds (tackled by ${scrambleTackler.name})!`;
         } else {
-          const { player: target, role: receiverRole, overTargetedPenalty } = selectReceiver(
+          const pickedRec = selectReceiver(
             offGp,
             snapPersonnel,
             offSkill,
@@ -983,6 +1055,34 @@ function runHalfSimulation(
             down,
             distance
           );
+          let target = pickedRec.player;
+          const receiverRole = pickedRec.role;
+          const overTargetedPenalty = pickedRec.overTargetedPenalty;
+
+          // Offensive WR/TE/RB Sub Rotation: rotate bench depth in for breather snaps so backups earn real targets & stats!
+          let isBackupReceiverSnap = false;
+          if (target.position === 'WR' && Math.random() < wrProf.backupSnapChance * 0.72) {
+            const teamWrs = offenseTeam.roster.filter(p => p.position === 'WR').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+            const benchWrs = teamWrs.slice(3, 6);
+            if (benchWrs.length > 0) {
+              target = benchWrs[Math.floor(Math.random() * benchWrs.length)];
+              isBackupReceiverSnap = true;
+            }
+          } else if (target.position === 'TE' && Math.random() < teProf.backupSnapChance * 0.8) {
+            const teamTes = offenseTeam.roster.filter(p => p.position === 'TE').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+            const benchTes = teamTes.slice(1, 3);
+            if (benchTes.length > 0) {
+              target = benchTes[Math.floor(Math.random() * benchTes.length)];
+              isBackupReceiverSnap = true;
+            }
+          } else if (target.position === 'RB' && Math.random() < rbProf.backupSnapChance) {
+            const teamRbs = offenseTeam.roster.filter(p => p.position === 'RB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+            if (teamRbs[1]) {
+              target = teamRbs[1];
+              isBackupReceiverSnap = true;
+            }
+          }
+
           scorerReceiver = target;
           involvedPlayers.receiver = target.name;
 
@@ -990,7 +1090,8 @@ function runHalfSimulation(
             receiverRole,
             defenseTeam,
             activeDefShell,
-            offAlignment
+            offAlignment,
+            { lb: useLbSubs, db: useDbSubs }
           );
 
           const coverageShell: 'Man' | 'Zone' =
@@ -1022,14 +1123,23 @@ function runHalfSimulation(
             (offRules.includes('sub_boundary_size_iso') && isTwoHighZone ? 0.018 : 0) +
             (offRules.includes('sub_slot_motion_mismatch') && coverageShell === 'Zone' ? 0.012 : 0);
 
+          const recFreshnessMod = isBackupReceiverSnap
+            ? 0.6
+            : target.position === 'WR'
+              ? wrFreshnessMod
+              : target.position === 'TE'
+                ? teFreshnessMod
+                : rbFreshnessMod;
+          const covFreshnessMod = defender.position === 'LB' ? lbFreshnessMod : dbFreshnessMod;
+
           const recMatch = evaluateReceivingMatchup(target, defender, coverageShell, {
             isRedZone,
             boundarySizeIsoActive: offRules.includes('sub_boundary_size_iso') && (receiverRole === 'WR1' || receiverRole === 'TE1'),
             slotMotionActive: offRules.includes('sub_slot_motion_mismatch') && coverageShell === 'Man' && (receiverRole === 'WR2' || receiverRole === 'WR3' || receiverRole === 'WR4'),
             tempoShiftAdvantage: tempoMismatchCreated,
             bracketHelpDefender: bracketActive ? defSec.fs : undefined,
-            schemeOffMod: clamp(offCoherence.offSeparationMod + offInstallBonus + offFocusPass + offRulePassSepRiskMod + aiOffMod - overTargetedPenalty, -12, 9),
-            schemeDefMod: clamp(defCoherence.defCoverageMod + schemeInteraction.passCoverageMod + defInstallBonus + defFocusCov + defRulePassCovRiskMod + aiDefMod, -12, 10),
+            schemeOffMod: clamp(offCoherence.offSeparationMod + offInstallBonus + offFocusPass + offRulePassSepRiskMod + aiOffMod + recFreshnessMod - overTargetedPenalty, -12, 9),
+            schemeDefMod: clamp(defCoherence.defCoverageMod + schemeInteraction.passCoverageMod + defInstallBonus + defFocusCov + defRulePassCovRiskMod + aiDefMod + covFreshnessMod, -12, 10),
             fatiguePenaltyDef: defFatiguePenalty,
           });
 
@@ -1089,7 +1199,7 @@ function runHalfSimulation(
             applyStatDelta(playDeltas, qb, offenseTeam.id, { passCompletions: 1, passYards: yardsGained });
             if (!isUserDrive && target.id === oppSkill.wr1.id) state.opponentWr1Catches++;
 
-            const passTackler = selectPassTackler(defender, defenseTeam, yardsGained);
+            const passTackler = selectPassTackler(defender, defenseTeam, yardsGained, { lb: useLbSubs, db: useDbSubs });
             applyStatDelta(playDeltas, passTackler, defenseTeam.id, { tackles: 1 });
             involvedPlayers.tackler = passTackler.name;
 

@@ -3,9 +3,16 @@ import { Team } from '../types/team';
 import { CoachArchetype, GameDifficulty } from '../types/coach';
 import { formatHeight } from '../types/player';
 import { Gameplan } from '../types/gameplan';
-import { FormationAlignment, PersonnelPackage, TempoStrategy } from '../types/strategy';
+import {
+  DEFAULT_SUB_ROTATION,
+  FormationAlignment,
+  PersonnelPackage,
+  PositionSubRotation,
+  SubRotationLevel,
+  TempoStrategy,
+} from '../types/strategy';
 import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
-import { auditRosterStrengthsAndWeaknesses, getSkillPlayers, getOffensiveLinemen, getFrontSeven, getSecondary } from '../engine/matchupEngine';
+import { auditRosterStrengthsAndWeaknesses, evaluateUnitDepthQuality, getSkillPlayers, getOffensiveLinemen, getFrontSeven, getSecondary } from '../engine/matchupEngine';
 import { evaluateSchemeCoherence } from '../engine/schemeMatrix';
 import { TeamLogo, TeamWatermark } from './TeamLogo';
 import { PlayDiagramSvg, YardLineRail } from './PlayDiagramSvg';
@@ -31,6 +38,7 @@ export interface InitialSchemeChoice {
   personnelPackage: PersonnelPackage;
   formationAlignment: FormationAlignment;
   tempo: TempoStrategy;
+  subRotation: PositionSubRotation;
   offensiveStyle: Gameplan['offensiveStyle'];
   defensivePrimaryCoverage: Gameplan['defensivePrimaryCoverage'];
   defensiveBlitzRate: Gameplan['defensiveBlitzRate'];
@@ -69,6 +77,7 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
   const [personnelPackage, setPersonnelPackage] = useState<PersonnelPackage>('11 Personnel (1 TE, 1 RB, 3 WR)');
   const [formationAlignment, setFormationAlignment] = useState<FormationAlignment>('Balanced');
   const [tempo, setTempo] = useState<TempoStrategy>('Balanced');
+  const [subRotation, setSubRotation] = useState<PositionSubRotation>({ ...DEFAULT_SUB_ROTATION });
   const [offensiveStyle, setOffensiveStyle] = useState<Gameplan['offensiveStyle']>('Balanced');
   const [defensivePrimaryCoverage, setDefensivePrimaryCoverage] = useState<Gameplan['defensivePrimaryCoverage']>('Cover 3 Sky');
   const [defensiveBlitzRate, setDefensiveBlitzRate] = useState<Gameplan['defensiveBlitzRate']>('Balanced (30%)');
@@ -175,6 +184,7 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
       personnelPackage,
       formationAlignment,
       tempo,
+      subRotation,
       offensiveStyle,
       defensivePrimaryCoverage,
       defensiveBlitzRate,
@@ -920,6 +930,61 @@ export const CareerOnboardingView: React.FC<CareerOnboardingViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Baseline Position Auto-Sub Rotation Philosophy */}
+            {(() => {
+              const depthMap = evaluateUnitDepthQuality(selectedTeam);
+              const units: { key: keyof PositionSubRotation; label: string }[] = [
+                { key: 'dl', label: 'D-Line (EDGE/DT)' },
+                { key: 'rb', label: 'Running Backs' },
+                { key: 'wr', label: 'Wide Receivers' },
+                { key: 'te', label: 'Tight Ends' },
+                { key: 'lb', label: 'Linebackers' },
+                { key: 'db', label: 'Defensive Backs' },
+              ];
+              return (
+                <div className="draft-panel overflow-hidden">
+                  <div className="draft-band px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-heading text-xs font-bold uppercase tracking-wider text-[#15803D]">
+                      Position Auto-Sub Rotation Philosophy (Can Also Adjust Weekly)
+                    </span>
+                    <span className="font-tech text-[10px] text-[#4E565E]">
+                      Rotate deep benches (like DL/RB) heavily to keep stars fresh in Q4 &amp; get backups real stats
+                    </span>
+                  </div>
+                  <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {units.map(u => {
+                      const d = depthMap[u.key];
+                      return (
+                        <div key={u.key} className="draft-subpanel p-3 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-heading text-xs font-bold uppercase text-[#14171A]">{u.label}</span>
+                            {difficulty === 'Easy' && (
+                              <span className="font-tech text-[9px] font-bold text-[#1D4ED8]">SUBS {d.backupAvgOvr}</span>
+                            )}
+                          </div>
+                          <select
+                            value={subRotation[u.key]}
+                            onChange={e =>
+                              setSubRotation(prev => ({ ...prev, [u.key]: e.target.value as SubRotationLevel }))
+                            }
+                            className={selectClass}
+                          >
+                            <option value="Workhorse">Workhorse (Keep Stars In)</option>
+                            <option value="Balanced">Balanced (NFL Standard)</option>
+                            <option value="Heavy Rotation">Heavy Rotation (Keep Fresh)</option>
+                            <option value="Wave / Committee">Wave / Committee (50/50)</option>
+                          </select>
+                          <div className="font-tech text-[9px] text-[#4E565E] truncate">
+                            Subs: {d.backupsSummary}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="flex items-center justify-between pt-4 border-t-[1.5px] border-[#1C2127]">
               <button

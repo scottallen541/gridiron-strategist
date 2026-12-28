@@ -715,6 +715,11 @@ export function generateOpponentGameplan(
     }
   }
 
+  const oppDls = oppTeam.roster.filter(p => p.position === 'EDGE' || p.position === 'DT').sort((a, b) => b.overall - a.overall);
+  const oppDlDepthAvg = oppDls.slice(4, 8).reduce((s, p) => s + p.overall, 0) / Math.max(1, oppDls.slice(4, 8).length);
+  const oppRbs = oppTeam.roster.filter(p => p.position === 'RB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const oppRb2Ovr = oppRbs[1]?.overall ?? 70;
+
   return {
     teamId: oppTeam.id,
     week: userGameplan.week,
@@ -724,6 +729,14 @@ export function generateOpponentGameplan(
     personnelPackage: oppPersonnel,
     formationAlignment: oppAlignment,
     tempo: oppTempo,
+    subRotation: {
+      rb: oppRb2Ovr >= 77 ? 'Heavy Rotation' : oppRb2Ovr >= 72 ? 'Balanced' : 'Workhorse',
+      wr: 'Balanced',
+      te: oppTes.length >= 2 && (oppTes[1]?.overall ?? 68) >= 75 ? 'Heavy Rotation' : 'Balanced',
+      dl: oppDlDepthAvg >= 74 ? 'Heavy Rotation' : 'Balanced',
+      lb: 'Balanced',
+      db: 'Workhorse',
+    },
     activeSubStrategyRuleIds: Array.from(new Set(oppRules)).slice(0, difficulty === 'Hard' ? 3 : 2),
     skillTouches: [],
     maxInstallSlots: difficulty === 'Hard' ? 3 : 2,

@@ -145,6 +145,142 @@ export function getSecondary(team: Team): { cb1: Player; cb2: Player; slotDb: Pl
   return { cb1, cb2, slotDb, fs, ss };
 }
 
+export function getRotatedFrontSeven(
+  team: Team,
+  useDlSubs: boolean = false,
+  useLbSubs: boolean = false
+): { dLine: Player[]; lbs: Player[] } {
+  const edges = team.roster.filter(p => p.position === 'EDGE').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const dts = team.roster.filter(p => p.position === 'DT').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const lbsAll = team.roster.filter(p => p.position === 'LB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+
+  let dLine: Player[];
+  if (useDlSubs && (edges.length >= 3 || dts.length >= 3)) {
+    // Realistic NFL D-Line Sub Wave: bring in fresh EDGE3/EDGE4 & DT3/DT4 alongside 1 starter anchor
+    const subFront: Player[] = [
+      edges[2] || edges[0],
+      edges[3] || edges[1] || edges[0],
+      dts[2] || dts[0],
+      dts[3] || dts[1] || dts[0],
+    ].filter(Boolean);
+    const seen = new Set(subFront.map(p => p.id));
+    const rest = [...edges, ...dts].filter(p => !seen.has(p.id));
+    dLine = [...subFront, ...rest];
+  } else {
+    dLine = [...edges.slice(0, 2), ...dts.slice(0, 2), ...edges.slice(2), ...dts.slice(2)];
+  }
+
+  let lbs: Player[];
+  if (useLbSubs && lbsAll.length >= 3) {
+    // Rotate LB3 / LB4 into active snap rotation
+    const subLbs = [lbsAll[2], lbsAll[3] || lbsAll[0], lbsAll[1], lbsAll[0]].filter(Boolean);
+    const seen = new Set<string>();
+    lbs = subLbs.filter(p => {
+      if (seen.has(p.id)) return false;
+      seen.add(p.id);
+      return true;
+    });
+    for (const p of lbsAll) {
+      if (!seen.has(p.id)) lbs.push(p);
+    }
+  } else {
+    lbs = lbsAll;
+  }
+
+  return {
+    dLine: dLine.length > 0 ? dLine : team.roster.slice(0, 3),
+    lbs: lbs.length > 0 ? lbs : team.roster.slice(0, 2),
+  };
+}
+
+export function getRotatedSecondary(
+  team: Team,
+  useDbSubs: boolean = false
+): { cb1: Player; cb2: Player; slotDb: Player; fs: Player; ss: Player } {
+  const cbs = team.roster.filter(p => p.position === 'CB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const fss = team.roster.filter(p => p.position === 'FS').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const sss = team.roster.filter(p => p.position === 'SS').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+
+  if (useDbSubs) {
+    const cb1 = cbs[2] || cbs[0] || fss[0] || team.roster[0];
+    const cb2 = cbs[3] || cbs[1] || cb1;
+    const slotDb = cbs[4] || cbs[2] || sss[1] || cb2;
+    const fs = fss[1] || fss[0] || cb2;
+    const ss = sss[1] || sss[0] || fs;
+    return { cb1, cb2, slotDb, fs, ss };
+  }
+
+  const fs = fss[0] || cbs[1] || cbs[0] || team.roster[0];
+  const ss = sss[0] || fss[1] || fs;
+  const cb1 = cbs[0] || fs;
+  const cb2 = cbs[1] || cb1;
+  const slotDb = cbs[2] || ss || cb2;
+  return { cb1, cb2, slotDb, fs, ss };
+}
+
+export interface UnitDepthSummary {
+  unit: 'rb' | 'wr' | 'te' | 'dl' | 'lb' | 'db';
+  label: string;
+  startersSummary: string;
+  backupsSummary: string;
+  starterAvgOvr: number;
+  backupAvgOvr: number;
+  dropOff: number;
+  verdict: 'Deep Bench — Ideal for Heavy Rotation' | 'Solid Depth — Balanced Rotation' | 'Thin Depth — Risky to Over-Rotate';
+}
+
+export function evaluateUnitDepthQuality(team: Team): Record<'rb' | 'wr' | 'te' | 'dl' | 'lb' | 'db', UnitDepthSummary> {
+  const byPos = (positions: Player['position'][]) =>
+    team.roster
+      .filter(p => positions.includes(p.position))
+      .sort((a, b) => a.depthChartOrder - b.depthChartOrder || b.overall - a.overall);
+
+  const build = (
+    unit: 'rb' | 'wr' | 'te' | 'dl' | 'lb' | 'db',
+    label: string,
+    starters: Player[],
+    backups: Player[]
+  ): UnitDepthSummary => {
+    const sAvg = starters.length ? Math.round(starters.reduce((s, p) => s + p.overall, 0) / starters.length) : 70;
+    const bAvg = backups.length ? Math.round(backups.reduce((s, p) => s + p.overall, 0) / backups.length) : 64;
+    const dropOff = Math.max(0, sAvg - bAvg);
+    const verdict =
+      bAvg >= 75 || (bAvg >= 73 && dropOff <= 8)
+        ? 'Deep Bench — Ideal for Heavy Rotation'
+        : bAvg >= 70 && dropOff <= 12
+        ? 'Solid Depth — Balanced Rotation'
+        : 'Thin Depth — Risky to Over-Rotate';
+    return {
+      unit,
+      label,
+      startersSummary: starters.slice(0, 2).map(p => `${p.name.split(' ').slice(-1)[0]} (${p.overall})`).join(', ') || '—',
+      backupsSummary: backups.slice(0, 2).map(p => `${p.name.split(' ').slice(-1)[0]} (${p.overall})`).join(', ') || 'None',
+      starterAvgOvr: sAvg,
+      backupAvgOvr: bAvg,
+      dropOff,
+      verdict,
+    };
+  };
+
+  const rbs = byPos(['RB']);
+  const wrs = byPos(['WR']);
+  const tes = byPos(['TE']);
+  const edges = byPos(['EDGE']);
+  const dts = byPos(['DT']);
+  const lbs = byPos(['LB']);
+  const cbs = byPos(['CB']);
+  const safs = [...byPos(['FS']), ...byPos(['SS'])].sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+
+  return {
+    rb: build('rb', 'Running Backs', rbs.slice(0, 1), rbs.slice(1, 3)),
+    wr: build('wr', 'Wide Receivers', wrs.slice(0, 3), wrs.slice(3, 5)),
+    te: build('te', 'Tight Ends', tes.slice(0, 1), tes.slice(1, 3)),
+    dl: build('dl', 'Defensive Line (EDGE / DT)', [...edges.slice(0, 2), ...dts.slice(0, 2)], [...edges.slice(2, 4), ...dts.slice(2, 4)]),
+    lb: build('lb', 'Linebackers', lbs.slice(0, 2), lbs.slice(2, 4)),
+    db: build('db', 'Defensive Backs (CB / S)', [...cbs.slice(0, 2), ...safs.slice(0, 2)], [...cbs.slice(2, 4), ...safs.slice(2, 4)]),
+  };
+}
+
 function pickWeightedPlayer(candidates: { player: Player; weight: number }[]): Player {
   const valid = candidates.filter(c => c.player && c.weight > 0);
   const total = valid.reduce((sum, c) => sum + c.weight, 0);
@@ -159,11 +295,16 @@ function pickWeightedPlayer(candidates: { player: Player; weight: number }[]): P
 
 /**
  * Distributes rush tackles realistically across the defensive front, LBs, and secondary
- * based on depth of the run (stuffed at LOS -> DL/EDGE; 2-7 yds -> LB1/LB2/DL/SS; 8+ yds -> Safeties/CBs).
+ * based on depth of the run AND active sub-rotation waves (so DL/LB/DB backups log real tackles!).
  */
-export function selectRunTackler(defTeam: Team, defShell: DefensiveShell, yardsGained: number): Player {
-  const { dLine, lbs } = getFrontSeven(defTeam);
-  const { cb1, cb2, slotDb, fs, ss } = getSecondary(defTeam);
+export function selectRunTackler(
+  defTeam: Team,
+  defShell: DefensiveShell,
+  yardsGained: number,
+  subs?: { dl?: boolean; lb?: boolean; db?: boolean }
+): Player {
+  const { dLine, lbs } = getRotatedFrontSeven(defTeam, Boolean(subs?.dl), Boolean(subs?.lb));
+  const { cb1, cb2, slotDb, fs, ss } = getRotatedSecondary(defTeam, Boolean(subs?.db));
 
   const activeDl = dLine.slice(0, 4);
   const activeLbs = defShell === 'Base (4-3/3-4)' ? lbs.slice(0, 3) : defShell === 'Nickel (5 DB)' ? lbs.slice(0, 2) : lbs.slice(0, 1);
@@ -171,7 +312,6 @@ export function selectRunTackler(defTeam: Team, defShell: DefensiveShell, yardsG
   const candidates: { player: Player; weight: number }[] = [];
 
   if (yardsGained <= 1) {
-    // Stuffed at or behind the line of scrimmage -> primarily DL/EDGE, some blitzing LB/SS
     activeDl.forEach((p, idx) => {
       const skill = (p.attributes.blockShedding ?? 74) * 0.6 + (p.attributes.tackle ?? 74) * 0.4;
       candidates.push({ player: p, weight: (idx < 2 ? 22 : 26) * (skill / 78) });
@@ -182,7 +322,6 @@ export function selectRunTackler(defTeam: Team, defShell: DefensiveShell, yardsG
     });
     candidates.push({ player: ss, weight: 9 });
   } else if (yardsGained <= 7) {
-    // Second-level run -> split across LB1/LB2/LB3, interior DL pursuit, SS/FS, and force CB
     activeDl.forEach(p => {
       const skill = (p.attributes.tackle ?? 74) * 0.5 + p.attributes.speed * 0.5;
       candidates.push({ player: p, weight: 10 * (skill / 78) });
@@ -198,7 +337,6 @@ export function selectRunTackler(defTeam: Team, defShell: DefensiveShell, yardsG
     candidates.push({ player: cb2, weight: 6 });
     if (defShell !== 'Base (4-3/3-4)') candidates.push({ player: slotDb, weight: 8 });
   } else {
-    // Explosive / perimeter run -> safeties and corners chase down
     candidates.push({ player: fs, weight: 28 });
     candidates.push({ player: ss, weight: 26 });
     candidates.push({ player: cb1, weight: 16 });
@@ -212,11 +350,16 @@ export function selectRunTackler(defTeam: Team, defShell: DefensiveShell, yardsG
 
 /**
  * Distributes pass-completion tackles realistically between the primary coverage defender
- * and rallying safeties/LBs/CBs so LB1 doesn't absorb 40 tackles per game.
+ * and rallying safeties/LBs/CBs, honoring active LB/DB sub-rotation waves.
  */
-export function selectPassTackler(primaryDefender: Player, defTeam: Team, yardsGained: number): Player {
-  const { lbs } = getFrontSeven(defTeam);
-  const { cb1, cb2, slotDb, fs, ss } = getSecondary(defTeam);
+export function selectPassTackler(
+  primaryDefender: Player,
+  defTeam: Team,
+  yardsGained: number,
+  subs?: { lb?: boolean; db?: boolean }
+): Player {
+  const { lbs } = getRotatedFrontSeven(defTeam, false, Boolean(subs?.lb));
+  const { cb1, cb2, slotDb, fs, ss } = getRotatedSecondary(defTeam, Boolean(subs?.db));
   const candidates: { player: Player; weight: number }[] = [
     { player: primaryDefender, weight: yardsGained <= 12 ? 52 : 38 },
     { player: fs, weight: yardsGained >= 12 ? 26 : 12 },
@@ -234,14 +377,19 @@ export function selectPassTackler(primaryDefender: Player, defTeam: Team, yardsG
 }
 
 /**
- * Distributes sacks realistically across the entire 4-man rush rotation + blitzing LBs/DBs
- * weighted by passRush & speed so a single elite EDGE doesn't log 100% of team sacks.
+ * Distributes sacks realistically across the active pass-rush wave (starters OR rotated EDGE3/EDGE4/DT3/DT4)
+ * plus blitzing LBs/DBs weighted by passRush & speed.
  */
-export function selectPassRusherSacker(defTeam: Team, blitzRate: string, speedRushActive: boolean): Player {
-  const { dLine, lbs } = getFrontSeven(defTeam);
-  const { ss, slotDb } = getSecondary(defTeam);
+export function selectPassRusherSacker(
+  defTeam: Team,
+  blitzRate: string,
+  speedRushActive: boolean,
+  subs?: { dl?: boolean; lb?: boolean; db?: boolean }
+): Player {
+  const { dLine, lbs } = getRotatedFrontSeven(defTeam, Boolean(subs?.dl), Boolean(subs?.lb));
+  const { ss, slotDb } = getRotatedSecondary(defTeam, Boolean(subs?.db));
 
-  const activeFront = dLine.slice(0, 5); // EDGE1, EDGE2, DT1, DT2, + rotational EDGE3
+  const activeFront = dLine.slice(0, 4);
   const isHeavyBlitz = blitzRate.includes('Aggressive') || blitzRate.includes('House');
   const isBalancedBlitz = blitzRate.includes('Balanced');
 
@@ -249,12 +397,11 @@ export function selectPassRusherSacker(defTeam: Team, blitzRate: string, speedRu
     const pmv = p.attributes.passRush ?? 70;
     const spd = p.attributes.speed;
     const rushScore = Math.max(10, pmv * 0.72 + spd * 0.28 - 55);
-    const snapShare = idx < 2 ? 1.15 : idx < 4 ? 0.85 : 0.45;
+    const snapShare = idx < 2 ? 1.18 : 0.88;
     const speedBonus = speedRushActive && p.position === 'EDGE' ? 1.25 : 1.0;
     return { player: p, weight: Math.pow(rushScore, 1.45) * snapShare * speedBonus };
   });
 
-  // Blitzing LBs & Nickel/Safety share
   const blitzMult = isHeavyBlitz ? 0.85 : isBalancedBlitz ? 0.42 : 0.16;
   lbs.slice(0, 2).forEach(lb => {
     const lbRush = Math.max(8, (lb.attributes.passRush ?? 65) * 0.65 + lb.attributes.speed * 0.35 - 52);
@@ -346,40 +493,43 @@ export function assignCoverageDefender(
   receiverRole: ReceiverRole,
   defTeam: Team,
   shell: DefensiveShell,
-  alignment: FormationAlignment
+  alignment: FormationAlignment,
+  subs?: { lb?: boolean; db?: boolean }
 ): { defender: Player; coverageRole: string } {
-  const { cb1, cb2, slotDb, ss } = getSecondary(defTeam);
-  const { lbs } = getFrontSeven(defTeam);
+  const { cb1, cb2, slotDb, ss } = getRotatedSecondary(defTeam, Boolean(subs?.db));
+  const { lbs } = getRotatedFrontSeven(defTeam, false, Boolean(subs?.lb));
   const lb1 = lbs[0] || ss;
   const lb2 = lbs[1] || lb1;
+  const dbTag = subs?.db ? ' (Sub)' : '';
+  const lbTag = subs?.lb ? ' (Sub)' : '';
 
-  if (receiverRole === 'WR1') return { defender: cb1, coverageRole: 'CB1' };
-  if (receiverRole === 'WR2') return { defender: cb2, coverageRole: 'CB2' };
+  if (receiverRole === 'WR1') return { defender: cb1, coverageRole: `CB1${dbTag}` };
+  if (receiverRole === 'WR2') return { defender: cb2, coverageRole: `CB2${dbTag}` };
   if (receiverRole === 'WR3') {
-    if (shell === 'Base (4-3/3-4)') return { defender: lb2, coverageRole: 'Base LB in Slot' };
-    return { defender: slotDb, coverageRole: 'Nickel DB' };
+    if (shell === 'Base (4-3/3-4)') return { defender: lb2, coverageRole: `Base LB${lbTag} in Slot` };
+    return { defender: slotDb, coverageRole: `Nickel DB${dbTag}` };
   }
   if (receiverRole === 'WR4') {
-    if (shell === 'Dime (6 DB)') return { defender: ss, coverageRole: 'Dime DB / Safety' };
-    if (shell === 'Nickel (5 DB)') return { defender: lb2, coverageRole: 'Nickel LB Flexed' };
-    return { defender: lb1, coverageRole: 'Base LB Flexed vs 4WR' };
+    if (shell === 'Dime (6 DB)') return { defender: ss, coverageRole: `Dime DB${dbTag}` };
+    if (shell === 'Nickel (5 DB)') return { defender: lb2, coverageRole: `Nickel LB${lbTag} Flexed` };
+    return { defender: lb1, coverageRole: `Base LB${lbTag} Flexed vs 4WR` };
   }
   if (receiverRole === 'TE1') {
     if (shell === 'Base (4-3/3-4)') {
-      return { defender: lb1, coverageRole: alignment === 'Spread / Empty' ? 'Base LB Flexed' : 'Base LB' };
+      return { defender: lb1, coverageRole: alignment === 'Spread / Empty' ? `Base LB${lbTag} Flexed` : `Base LB${lbTag}` };
     }
-    if (shell === 'Dime (6 DB)') return { defender: ss, coverageRole: 'Dime Safety' };
-    return { defender: alignment === 'Spread / Empty' ? slotDb : ss, coverageRole: alignment === 'Spread / Empty' ? 'Nickel DB' : 'Strong Safety' };
+    if (shell === 'Dime (6 DB)') return { defender: ss, coverageRole: `Dime Safety${dbTag}` };
+    return { defender: alignment === 'Spread / Empty' ? slotDb : ss, coverageRole: alignment === 'Spread / Empty' ? `Nickel DB${dbTag}` : `Strong Safety${dbTag}` };
   }
   if (receiverRole === 'TE2') {
-    if (shell === 'Base (4-3/3-4)') return { defender: lb2, coverageRole: 'Base LB2' };
-    return { defender: ss, coverageRole: 'Nickel Safety' };
+    if (shell === 'Base (4-3/3-4)') return { defender: lb2, coverageRole: `Base LB2${lbTag}` };
+    return { defender: ss, coverageRole: `Nickel Safety${dbTag}` };
   }
   if (receiverRole === 'TE3') {
-    return { defender: lb2, coverageRole: 'Box LB' };
+    return { defender: lb2, coverageRole: `Box LB${lbTag}` };
   }
-  if (shell === 'Dime (6 DB)') return { defender: lb1, coverageRole: 'Dime LB' };
-  return { defender: lb2, coverageRole: 'LB vs Backfield' };
+  if (shell === 'Dime (6 DB)') return { defender: lb1, coverageRole: `Dime LB${lbTag}` };
+  return { defender: lb2, coverageRole: `LB${lbTag} vs Backfield` };
 }
 
 /**
@@ -398,10 +548,11 @@ export function evaluatePassProtection(
     schemeOffMod?: number;
     schemeDefMod?: number;
     fatiguePenaltyDef?: number;
+    useDlSubs?: boolean;
   }
 ): { offScore: number; defScore: number; edge: number; topRusher: Player; weakestOl: Player; topBlocker: Player } {
   const ol = getOffensiveLinemen(offTeam);
-  const { dLine, lbs } = getFrontSeven(defTeam);
+  const { dLine, lbs } = getRotatedFrontSeven(defTeam, Boolean(options.useDlSubs), false);
   const skill = getSkillPlayers(offTeam);
 
   const olAvgPassBlock = ol.reduce((s, p) => s + (p.attributes.passBlock ?? 72), 0) / ol.length;
@@ -427,7 +578,7 @@ export function evaluatePassProtection(
   offScore += options.schemeOffMod || 0;
 
   const rushers = [...dLine];
-  if (options.speedRushActive && rushers.length > 0) {
+  if (options.speedRushActive && !options.useDlSubs && rushers.length > 0) {
     rushers.sort((a, b) => (b.attributes.passRush ?? 70) + b.attributes.speed * 0.5 - ((a.attributes.passRush ?? 70) + a.attributes.speed * 0.5));
   }
   const activeRushers = rushers.slice(0, 4);
@@ -453,7 +604,7 @@ export function evaluatePassProtection(
   defScore += options.schemeDefMod || 0;
   defScore -= options.fatiguePenaltyDef || 0;
 
-  const topRusher = [...dLine, ...lbs].sort(
+  const topRusher = [...activeRushers, ...lbs.slice(0, 2)].sort(
     (a, b) => ((b.attributes.passRush ?? 65) + b.attributes.speed * 0.2) - ((a.attributes.passRush ?? 65) + a.attributes.speed * 0.2)
   )[0] || defTeam.roster[0];
   const sortedOl = [...ol].sort((a, b) => (b.attributes.passBlock ?? 70) - (a.attributes.passBlock ?? 70));
@@ -487,11 +638,14 @@ export function evaluateRunMatchup(
     schemeOffMod?: number;
     schemeDefMod?: number;
     fatiguePenaltyDef?: number;
+    useDlSubs?: boolean;
+    useLbSubs?: boolean;
+    useDbSubs?: boolean;
   }
 ): { trenchEdge: number; ballcarrierEdge: number; totalEdge: number; offScore: number; defScore: number; keyDefender: Player } {
   const ol = getOffensiveLinemen(offTeam);
-  const { dLine, lbs } = getFrontSeven(defTeam);
-  const { ss, cb2 } = getSecondary(defTeam);
+  const { dLine, lbs } = getRotatedFrontSeven(defTeam, Boolean(options.useDlSubs), Boolean(options.useLbSubs));
+  const { ss, cb2 } = getRotatedSecondary(defTeam, Boolean(options.useDbSubs));
   const skill = getSkillPlayers(offTeam);
 
   const olRunBlock = ol.reduce((s, p) => s + (p.attributes.runBlock ?? 72), 0) / ol.length;

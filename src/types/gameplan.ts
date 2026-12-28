@@ -140,6 +140,7 @@ export interface Gameplan {
   personnelPackage: PersonnelPackage;
   formationAlignment?: import('./strategy').FormationAlignment;
   tempo: TempoStrategy;
+  subRotation?: import('./strategy').PositionSubRotation;
   activeSubStrategyRuleIds: string[];
 
   // Touches & Distribution
