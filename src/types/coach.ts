@@ -14,9 +14,22 @@ export interface CoachSkillNode {
   cost: number; // skill points
   description: string;
   effectDescription: string;
+  /** What UI control, intel tier, or feature this node unlocks */
+  controlUnlock?: string;
+  /** Tangible on-field simulation or GM economic bonus granted */
+  onFieldBenefit?: string;
   icon: string;
   prerequisiteId?: string;
   unlocked: boolean;
+}
+
+export function getMaxInstallSlots(skills?: Record<string, boolean>): number {
+  if (!skills) return 1;
+  if (skills['prep_t5']) return 5;
+  if (skills['prep_t4']) return 4;
+  if (skills['prep_t3']) return 3;
+  if (skills['prep_t2']) return 2;
+  return 1;
 }
 
 export type GameDifficulty = 'Easy' | 'Medium' | 'Hard';

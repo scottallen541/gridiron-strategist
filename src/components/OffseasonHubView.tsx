@@ -424,7 +424,11 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-[#C8D0C5]">
                     {expiringPlayers.map(p => {
-                      const askSalary = Math.round((p.overall >= 90 ? p.overall * 0.32 : p.overall * 0.16) * 10) / 10;
+                      const baseAskSalary = Math.round((p.overall >= 90 ? p.overall * 0.32 : p.overall * 0.16) * 10) / 10;
+                      const hasCapStrategist = !!coach.skills['lead_t3'];
+                      const askSalary = hasCapStrategist
+                        ? Math.round(baseAskSalary * 0.90 * 10) / 10
+                        : baseAskSalary;
                       return (
                         <tr key={p.id} className="hover:bg-[#F2F4F0] transition-colors">
                           <td className="py-3.5 px-4 font-bold text-[#14171A]">
@@ -435,7 +439,14 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
                           <td className="py-3.5 px-4 text-[#14171A]">{p.age}</td>
                           <td className="py-3.5 px-4 text-center font-black text-[#B45309] text-sm">{p.overall}</td>
                           <td className="py-3.5 px-4 text-[#14171A]">${p.contract.salaryPerYear.toFixed(1)}M</td>
-                          <td className="py-3.5 px-4 font-bold text-[#15803D]">${askSalary}M / yr</td>
+                          <td className="py-3.5 px-4 font-bold text-[#15803D]">
+                            ${askSalary.toFixed(1)}M / yr
+                            {hasCapStrategist && (
+                              <span className="ml-1.5 font-tech text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] bg-[#15803D]/12 text-[#15803D] border border-[#15803D]/40">
+                                -10% CAP GURU (was ${baseAskSalary.toFixed(1)}M)
+                              </span>
+                            )}
+                          </td>
                           <td className="py-3.5 px-4 text-right space-x-2">
                             <button
                               onClick={() => handleResignPlayer(p, 3, askSalary)}

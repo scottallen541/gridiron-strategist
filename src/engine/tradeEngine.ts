@@ -30,9 +30,12 @@ export function calculatePlayerTradeValue(player: Player): number {
   else if (player.position === 'RB') val *= 0.85;
   else if (player.position === 'K' || player.position === 'P') val *= 0.16;
 
-  // Potential upside bonus for young risers
-  if (player.age <= 25 && player.potential > player.overall) {
-    val += (player.potential - player.overall) * 12;
+  // Performance-earned Dev Trait & youth upside (no static Madden potential caps)
+  if (player.age <= 25) {
+    if (player.devTrait === 'X-Factor') val *= 1.18;
+    else if (player.devTrait === 'Superstar') val *= 1.12;
+    else if (player.devTrait === 'Star') val *= 1.06;
+    val += Math.max(0, (26 - player.age) * 18);
   }
 
   return Math.max(15, Math.round(val));

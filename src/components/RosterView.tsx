@@ -16,6 +16,7 @@ import {
   POSITION_UPGRADE_ARCHETYPES,
   applyArchetypeUpgrade,
   ensurePlayerProgression,
+  getPlayerCareerPhase,
   getRecommendedArchetypeId,
 } from '../engine/progressionEngine';
 import { TeamLogo, TeamWatermark } from './TeamLogo';
@@ -684,7 +685,7 @@ export const RosterView: React.FC<RosterViewProps> = ({
                     <th className="py-3 px-3">Player</th>
                     <th className="py-3 px-2.5">Pos</th>
                     <th className="py-3 px-2.5">Age</th>
-                    <th className="py-3 px-2.5 text-center">OVR / POT</th>
+                    <th className="py-3 px-2.5 text-center">OVR / PHASE</th>
                     <th className="py-3 px-3">Dev &amp; Weekly XP</th>
                     <th className="py-3 px-3">Season Stats</th>
                     <th className="py-3 px-3">Scheme Fit</th>
@@ -748,14 +749,31 @@ export const RosterView: React.FC<RosterViewProps> = ({
                         <td className="py-2.5 px-2.5 font-tech text-[#14171A]">{player.age}</td>
 
                         <td className="py-2.5 px-2.5 text-center">
-                          <span className={`font-tech font-bold text-xs px-2 py-0.5 rounded-[2px] ${
-                            player.overall >= 90 ? 'text-[#B45309] bg-[#B45309]/10' :
-                            player.overall >= 80 ? 'text-[#15803D] bg-[#15803D]/10' :
-                            'text-[#14171A] bg-[#F2F4F0]'
-                          }`}>
-                            {player.overall}
-                          </span>
-                          <span className="font-tech text-[10px] text-[#737D87] ml-1">/ {player.potential}</span>
+                          {(() => {
+                            const phaseInfo = getPlayerCareerPhase(player.position, player.age);
+                            const phaseStyle =
+                              phaseInfo.phase === 'RISING'
+                                ? 'text-[#15803D] bg-[#15803D]/10 border-[#15803D]/35'
+                                : phaseInfo.phase === 'PRIME'
+                                  ? 'text-[#1D4ED8] bg-[#1D4ED8]/10 border-[#1D4ED8]/35'
+                                  : phaseInfo.phase === 'VETERAN'
+                                    ? 'text-[#B45309] bg-[#B45309]/10 border-[#B45309]/35'
+                                    : 'text-[#C81E35] bg-[#C81E35]/10 border-[#C81E35]/35';
+                            return (
+                              <div className="inline-flex items-center gap-1.5" title={phaseInfo.summary}>
+                                <span className={`font-tech font-bold text-xs px-2 py-0.5 rounded-[2px] ${
+                                  player.overall >= 90 ? 'text-[#B45309] bg-[#B45309]/10' :
+                                  player.overall >= 80 ? 'text-[#15803D] bg-[#15803D]/10' :
+                                  'text-[#14171A] bg-[#F2F4F0]'
+                                }`}>
+                                  {player.overall}
+                                </span>
+                                <span className={`font-tech text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] border ${phaseStyle}`}>
+                                  {phaseInfo.phase === 'VETERAN' ? 'VET' : phaseInfo.phase === 'DECLINING' ? 'WEAR' : phaseInfo.phase}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         <td className="py-2.5 px-3 min-w-[140px]">
@@ -1021,7 +1039,7 @@ export const RosterView: React.FC<RosterViewProps> = ({
                     <th className="py-3 px-3">Free Agent</th>
                     <th className="py-3 px-2.5">Pos</th>
                     <th className="py-3 px-2.5">Age</th>
-                    <th className="py-3 px-2.5 text-center">OVR / POT</th>
+                    <th className="py-3 px-2.5 text-center">OVR / PHASE</th>
                     <th className="py-3 px-3">Key Matchup Ratings</th>
                     <th className="py-3 px-3">1-Yr Asking</th>
                     <th className="py-3 px-3 text-right">Sign</th>
@@ -1056,12 +1074,21 @@ export const RosterView: React.FC<RosterViewProps> = ({
                         <td className="py-2.5 px-2.5 font-tech font-bold text-[#1D4ED8]">{fa.position}</td>
                         <td className="py-2.5 px-2.5 font-tech text-[#14171A]">{fa.age}</td>
                         <td className="py-2.5 px-2.5 text-center">
-                          <span className={`font-tech font-bold text-xs px-2 py-0.5 rounded-[2px] ${
-                            fa.overall >= 80 ? 'text-[#15803D] bg-[#15803D]/10' : 'text-[#14171A] bg-[#F2F4F0]'
-                          }`}>
-                            {fa.overall}
-                          </span>
-                          <span className="font-tech text-[10px] text-[#737D87] ml-1">/ {fa.potential}</span>
+                          {(() => {
+                            const faPhase = getPlayerCareerPhase(fa.position, fa.age);
+                            return (
+                              <div className="inline-flex items-center gap-1.5" title={faPhase.summary}>
+                                <span className={`font-tech font-bold text-xs px-2 py-0.5 rounded-[2px] ${
+                                  fa.overall >= 80 ? 'text-[#15803D] bg-[#15803D]/10' : 'text-[#14171A] bg-[#F2F4F0]'
+                                }`}>
+                                  {fa.overall}
+                                </span>
+                                <span className="font-tech text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] border border-[#C8D0C5]">
+                                  {faPhase.phase === 'VETERAN' ? 'VET' : faPhase.phase === 'DECLINING' ? 'WEAR' : faPhase.phase}
+                                </span>
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="py-2.5 px-3 font-tech text-[11px] text-[#14171A]">
                           {getKeyGranularSnippet(fa)}
@@ -1109,6 +1136,7 @@ export const RosterView: React.FC<RosterViewProps> = ({
         const buckets = POSITION_UPGRADE_ARCHETYPES[selectedPlayer.position] || [];
         const recommendedId = getRecommendedArchetypeId(selectedPlayer, gameplan);
         const relevantAttrs = getRelevantAttributes(selectedPlayer.position);
+        const selectedPhase = getPlayerCareerPhase(selectedPlayer.position, selectedPlayer.age);
 
         return createPortal(
           <div
@@ -1136,6 +1164,9 @@ export const RosterView: React.FC<RosterViewProps> = ({
                     }`}>
                       {selectedPlayer.schemeFit}
                     </span>
+                    <span className="font-tech text-[10px] font-bold uppercase px-2 py-0.5 rounded-[2px] bg-[#FAFBF9] text-[#1D4ED8] border border-[#1D4ED8]/40">
+                      {selectedPhase.phase} ({selectedPlayer.position} WEAR {selectedPhase.physicalDeclineAge}+)
+                    </span>
                     <span className="font-tech text-[10px] text-[#4E565E]">
                       AGE {selectedPlayer.age} · {formatHeight(selectedPlayer.heightInches)} · {selectedPlayer.weightLbs} LBS · {selectedPlayer.college}
                     </span>
@@ -1143,13 +1174,16 @@ export const RosterView: React.FC<RosterViewProps> = ({
                   <h3 className="font-display text-3xl font-bold text-[#14171A] leading-tight mt-1">
                     {selectedPlayer.name}
                   </h3>
+                  <p className="font-tech text-[10px] text-[#4E565E] mt-0.5">
+                    {selectedPhase.summary}
+                  </p>
                 </div>
 
                 <div className="flex items-center gap-3">
                   <div className="text-right">
-                    <div className="font-tech text-[10px] uppercase text-[#4E565E]">OVR / POT</div>
+                    <div className="font-tech text-[10px] uppercase text-[#4E565E]">CURRENT OVR</div>
                     <div className="font-display text-2xl font-bold text-[#14171A] leading-none">
-                      {selectedPlayer.overall} <span className="text-sm text-[#737D87]">/ {selectedPlayer.potential}</span>
+                      {selectedPlayer.overall} <span className="text-xs font-tech text-[#15803D]">UNCAPPED</span>
                     </div>
                   </div>
                   <button

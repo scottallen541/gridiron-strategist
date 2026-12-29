@@ -7,7 +7,7 @@ import {
   Users,
   Repeat,
   GraduationCap,
-  Trophy,
+  Newspaper,
   ShieldAlert,
   Calendar,
 } from 'lucide-react';
@@ -49,7 +49,7 @@ export const Navigation: React.FC<NavigationProps> = ({
     { id: 'roster', label: 'Roster', icon: <Users className="w-3.5 h-3.5" />, badge: pendingPlayerUpgrades > 0 ? `+${pendingPlayerUpgrades} UP` : undefined, badgeTone: 'green' },
     { id: 'trade', label: 'Trades', icon: <Repeat className="w-3.5 h-3.5" /> },
     { id: 'draft', label: 'Draft', icon: <GraduationCap className="w-3.5 h-3.5" /> },
-    { id: 'standings', label: 'Standings', icon: <Trophy className="w-3.5 h-3.5" /> },
+    { id: 'standings', label: 'League News', icon: <Newspaper className="w-3.5 h-3.5" /> },
     { id: 'coachTree', label: 'Skill Tree', icon: <ShieldAlert className="w-3.5 h-3.5" />, badge: availableSkillPoints > 0 ? `+${availableSkillPoints}` : undefined, badgeTone: 'red' },
     { id: 'offseason', label: 'Off-Season', icon: <Calendar className="w-3.5 h-3.5" />, badge: '6-STG', badgeTone: 'blue' },
   ];

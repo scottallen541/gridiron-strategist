@@ -223,8 +223,14 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
     }
   }, [defCategory, oppSkill]);
 
+  const hasDualHalftime = !!coach.skills['prep_t3'];
+
   const handleOffCategoryChange = (cat: HalftimeOffenseCategory) => {
     setOffCategory(cat);
+    if (!hasDualHalftime && cat !== 'none') {
+      setDefCategory('none');
+      setDefValue('');
+    }
     if (cat === 'offensiveStyle') setOffValue(gameplan.offensiveStyle === 'Air Raid' ? 'Power Ground' : 'Air Raid');
     else if (cat === 'personnelPackage') setOffValue(gameplan.personnelPackage.startsWith('10') ? '12 Personnel (2 TE, 1 RB, 2 WR)' : '10 Personnel (0 TE, 1 RB, 4 WR)');
     else if (cat === 'formationAlignment') setOffValue(gameplan.formationAlignment === 'Spread / Empty' ? 'Condensed / Heavy Box' : 'Spread / Empty');
@@ -235,6 +241,10 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
 
   const handleDefCategoryChange = (cat: HalftimeDefenseCategory) => {
     setDefCategory(cat);
+    if (!hasDualHalftime && cat !== 'none') {
+      setOffCategory('none');
+      setOffValue('');
+    }
     if (cat === 'defensivePrimaryCoverage') setDefValue(gameplan.defensivePrimaryCoverage === 'Cover 4 Quarters' ? 'Cover 1 Man' : 'Cover 4 Quarters');
     else if (cat === 'defensiveBlitzRate') setDefValue(gameplan.defensiveBlitzRate === 'Aggressive (45%)' ? 'Conservative (15%)' : 'Aggressive (45%)');
     else if (cat === 'stopTheRunPriority') setDefValue(gameplan.stopTheRunPriority ? 'false' : 'true');
@@ -644,12 +654,14 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
                   HALFTIME LOCKER ROOM ADJUSTMENTS
                 </h3>
                 <p className="font-tech text-[10px] text-[#C8D0C5] mt-0.5 uppercase">
-                  Review the live halftime box score below — make ONE adjustment on Offense and ONE on Defense for the 2nd half.
+                  {hasDualHalftime
+                    ? 'Triple Threat Active — Make 1 Offensive AND 1 Defensive adjustment simultaneously (+1.0 2nd-Half Execution Surge).'
+                    : 'Base Coach Limit — Choose 1 adjustment (Offense OR Defense). Unlock Game Prep Tier 3 for simultaneous Dual Adjustments + Surge.'}
                 </p>
               </div>
             </div>
-            <span className="font-tech text-[10px] font-bold px-2.5 py-1 rounded-[2px] bg-[#C81E35] text-[#FAFBF9] uppercase">
-              1 OFF + 1 DEF ALLOWED
+            <span className={`font-tech text-[10px] font-bold px-2.5 py-1 rounded-[2px] uppercase ${hasDualHalftime ? 'bg-[#15803D] text-[#FAFBF9]' : 'bg-[#C81E35] text-[#FAFBF9]'}`}>
+              {hasDualHalftime ? 'DUAL: 1 OFF + 1 DEF + SURGE' : 'BASE: 1 ADJ (OFF OR DEF)'}
             </span>
           </div>
 

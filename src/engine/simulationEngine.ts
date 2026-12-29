@@ -276,6 +276,8 @@ interface InternalSimState {
   counterExecutionsCount: number;
   favorableMatchupSnaps: number;
   totalUserSnaps: number;
+  nextDriveYardLine: number;
+  halftimeAdjustmentActive?: boolean;
   userRb1Carries: number;
   userQbDesignedCarries: number;
   userGadgetCarries: number;
@@ -283,6 +285,49 @@ interface InternalSimState {
   userScreensCalled: number;
   userDeepShotsCalled: number;
   opponentWr1Catches: number;
+}
+
+function formatFieldSpot(yardLine: number): string {
+  const yl = clamp(Math.round(yardLine), 1, 99);
+  if (yl === 50) return '50';
+  return yl < 50 ? `OWN ${yl}` : `OPP ${100 - yl}`;
+}
+
+function computeKickoffReturnStart(): number {
+  // ~65% touchback at OWN 25-30 (dynamic kickoff rule), otherwise return 21-35
+  const r = Math.random();
+  if (r < 0.55) return 25;
+  if (r < 0.72) return 30;
+  return clamp(Math.round(21 + Math.random() * 14), 18, 38);
+}
+
+function computeTurnoverFieldFlip(
+  spotOnOffenseField: number,
+  returner: Player,
+  isInterception: boolean
+): { nextYardLine: number; returnYards: number; isTouchback: boolean } {
+  if (isInterception && spotOnOffenseField >= 100) {
+    // Intercepted in the end zone -> usually touchback at OWN 20
+    if (Math.random() < 0.78) {
+      return { nextYardLine: 20, returnYards: 0, isTouchback: true };
+    }
+    const ezRet = Math.floor(14 + Math.random() * 14);
+    return { nextYardLine: clamp(ezRet, 12, 30), returnYards: ezRet, isTouchback: false };
+  }
+
+  const clampedSpot = clamp(Math.round(spotOnOffenseField), 1, 99);
+  const flipped = clamp(100 - clampedSpot, 1, 98);
+  const speedBonus = Math.max(0, (returner.attributes.speed - 75) * 0.42);
+  const rawReturn = isInterception
+    ? Math.round(Math.max(0, speedBonus + (Math.random() * 15 - 2)))
+    : Math.round(Math.max(0, speedBonus * 0.45 + (Math.random() * 8 - 2)));
+  const maxRet = Math.max(0, 98 - flipped);
+  const returnYards = clamp(rawReturn, 0, Math.min(isInterception ? 24 : 10, maxRet));
+  return {
+    nextYardLine: clamp(flipped + returnYards, 1, 98),
+    returnYards,
+    isTouchback: false,
+  };
 }
 
 function buildBoxScoreFromState(state: InternalSimState): BoxScore {
@@ -303,9 +348,9 @@ function buildBoxScoreFromState(state: InternalSimState): BoxScore {
     }
   });
 
-  // Also include lost fumbles in team turnovers
+  // Also include lost fumbles in team turnovers (do not count Turnover on Downs as fumbles)
   state.drives.forEach(d => {
-    const fumbles = d.plays.filter(p => p.isTurnover && p.playType === 'Run').length;
+    const fumbles = d.result === 'Fumble' ? 1 : 0;
     if (d.possessionTeamId === state.homeTeam.id) homeTurnovers += fumbles;
     else awayTurnovers += fumbles;
   });
@@ -650,15 +695,17 @@ function runHalfSimulation(
       defGp.defensiveBlitzRate
     );
 
-    let yardLine = 25;
+    const driveStartYardLine = clamp(Math.round(state.nextDriveYardLine ?? 25), 1, 99);
+    let yardLine = driveStartYardLine;
     let down = 1;
-    let distance = 10;
+    let distance = Math.min(10, 100 - yardLine);
     let driveYards = 0;
     let driveSeconds = 0;
     const drivePlays: PlayEvent[] = [];
     const driveStartTime = `${Math.floor(secondsRemainingInQuarter / 60)}:${(secondsRemainingInQuarter % 60).toString().padStart(2, '0')}`;
     const startQ = currentQuarter;
     let driveResult: DriveEvent['result'] = 'Punt';
+    let nextPossessionStartYardLine = computeKickoffReturnStart();
 
     let lockedDefShell: DefensiveShell | null = null;
     let lockedOffPersonnel: PersonnelPackage | null = null;
@@ -818,21 +865,54 @@ function runHalfSimulation(
       const aiOffMod = !isUserDrive ? aiExecBonus : 0;
       const aiDefMod = isUserDrive ? aiExecBonus : 0;
 
+      // Coach Skill Tree — Tangible On-Field Execution & Film-Study Anticipation Bonuses
+      const userScoreDiff = state.isUserHome ? state.homeScore - state.awayScore : state.awayScore - state.homeScore;
+      const isQ4 = currentQuarter >= 4;
+      const isUserTrailingOrTiedQ4 = isQ4 && userScoreDiff <= 3;
+      const isLateSeasonOrClose = (activeUserGameplan.week ?? 1) >= 14 || (isQ4 && Math.abs(userScoreDiff) <= 8);
+
+      // Film Study & Scouting (scout_t1..t5) -> Pre-Snap Play Recognition & Tendency Anticipation
+      const scoutDefBaseBonus = !isUserDrive
+        ? (coach.skills['scout_t1'] ? 0.5 : 0) +
+          (coach.skills['scout_t2'] && (down === 3 || isRedZone) ? 1.1 : 0) +
+          (coach.skills['scout_t5'] ? 1.8 : 0)
+        : 0;
+      const scoutOffBaseBonus = isUserDrive
+        ? (coach.skills['scout_t4'] ? 1.4 : 0) +
+          (coach.skills['scout_t5'] ? 1.8 : 0)
+        : 0;
+      const halftimeBoost =
+        state.halftimeAdjustmentActive && currentQuarter >= 3
+          ? (coach.skills['prep_t3'] ? 1.0 : 0) * (coach.skills['scout_t5'] ? 1.35 : 1.0)
+          : 0;
+      const clutchOffBonus = isUserDrive && coach.skills['tact_t5'] && isUserTrailingOrTiedQ4 ? 2.4 : 0;
+      const dynastyBonus = coach.skills['lead_t5'] && isLateSeasonOrClose ? 2.2 : 0;
+
+      const userCoachOffMod = isUserDrive ? scoutOffBaseBonus + halftimeBoost + clutchOffBonus + dynastyBonus : 0;
+      const userCoachDefMod = !isUserDrive ? scoutDefBaseBonus + halftimeBoost + dynastyBonus : 0;
+
+      // Game Prep & Weekly Installs (prep_t1..t5)
+      const installTriggerRate = coach.skills['prep_t2'] ? 0.20 : 0.16;
+      const installBasePower = coach.skills['prep_t2'] ? 3.6 : 3.0;
       let offInstallBonus = 0;
       let defInstallBonus = 0;
-      if (isUserDrive && installedOffenseCounters.length > 0 && Math.random() < 0.16) {
+      let offInstallTriggered = false;
+      let defInstallTriggered = false;
+      if (isUserDrive && installedOffenseCounters.length > 0 && Math.random() < installTriggerRate) {
         const matchingOff = installedOffenseCounters.filter(c =>
           isRun ? c.category === 'Counter Run' : c.category !== 'Counter Run'
         );
         if (matchingOff.length > 0) {
           const counter = matchingOff[Math.floor(Math.random() * matchingOff.length)];
-          offInstallBonus = 3.0 + (coach.skills['prep_t3'] ? 1.0 : 0);
+          offInstallBonus = installBasePower + (coach.skills['prep_t3'] ? 0.8 : 0);
+          offInstallTriggered = true;
           counterTriggered = counter.name;
           state.counterExecutionsCount++;
         }
-      } else if (!isUserDrive && installedDefenseCounters.length > 0 && Math.random() < 0.16) {
+      } else if (!isUserDrive && installedDefenseCounters.length > 0 && Math.random() < installTriggerRate) {
         const counter = installedDefenseCounters[Math.floor(Math.random() * installedDefenseCounters.length)];
-        defInstallBonus = 3.0 + (coach.skills['tact_t3'] ? 1.0 : 0);
+        defInstallBonus = installBasePower + (coach.skills['prep_t5'] ? 1.4 : 0);
+        defInstallTriggered = true;
         counterTriggered = counter.name;
         state.counterExecutionsCount++;
       }
@@ -981,10 +1061,14 @@ function runHalfSimulation(
             : (activeQbStyle === 'Designed Bootleg / QB Sweep' ? edgeDef : spyLb);
 
           const qbOveruseRisk = isUserDrive && state.userQbDesignedCarries >= 8 ? 0.008 : 0;
+          const qbClutchFumbleMult = isUserDrive && coach.skills['tact_t5'] && isQ4 ? 0.55 : 1.0;
+          const qbCounterTurnoverMult = !isUserDrive && defInstallTriggered && coach.skills['prep_t5'] ? 1.40 : 1.0;
           const qbFumbleProb = clamp(
-            0.014 + ((qbTackler.attributes.hitPower ?? 75) - (qb.attributes.carrying ?? 74)) * 0.0009 + qbOveruseRisk,
-            0.006,
-            0.046
+            (0.014 + ((qbTackler.attributes.hitPower ?? 75) - (qb.attributes.carrying ?? 74)) * 0.0009 + qbOveruseRisk) *
+              qbClutchFumbleMult *
+              qbCounterTurnoverMult,
+            0.004,
+            0.055
           );
           const isQbFumble = Math.random() < qbFumbleProb;
 
@@ -1001,7 +1085,11 @@ function runHalfSimulation(
             isTurnover = true;
             driveActive = false;
             driveResult = 'Fumble';
-            description = `[QB RUN • ${styleLabel}] FUMBLE! ${qbTackler.name} (${qbTackler.attributes.hitPower} POW) drills ${qb.name} on the designed keeper and pops the ball free! ${defenseTeam.name} recovers!`;
+            const fumbleSpot = clamp(yardLine + Math.max(-3, Math.min(yardsGained, 6)), 1, 99);
+            const flip = computeTurnoverFieldFlip(fumbleSpot, qbTackler, false);
+            nextPossessionStartYardLine = flip.nextYardLine;
+            const retTxt = flip.returnYards > 0 ? ` and returns it ${flip.returnYards} yds` : '';
+            description = `[QB RUN • ${styleLabel}] FUMBLE! ${qbTackler.name} (${qbTackler.attributes.hitPower} POW) drills ${qb.name} on the designed keeper and pops the ball free! ${defenseTeam.name} recovers${retTxt} — ball at ${formatFieldSpot(flip.nextYardLine)}!`;
           } else if (spyActive && qbRunEdge < 0 && yardsGained <= 2) {
             description = `[QB RUN • ${styleLabel} • SPY CONTAIN] ${qbTackler.name} mirrors ${qb.name} cleanly and limits the keeper to ${yardsGained} yd${yardsGained === 1 ? '' : 's'}.`;
           } else {
@@ -1127,15 +1215,16 @@ function runHalfSimulation(
           scorerRusher = currentRb;
           involvedPlayers.rusher = currentRb.name;
 
-          const activeRbFreshness = isBackupRbCarry ? 0.7 : rbFreshnessMod;
+          const rbStaminaSkillBoost = isUserDrive && coach.skills['tact_t1'] ? 0.45 : 0;
+          const activeRbFreshness = isBackupRbCarry ? 0.7 : rbFreshnessMod + rbStaminaSkillBoost;
           const runEval = evaluateRunMatchup(offenseTeam, defenseTeam, currentRb, {
             personnel: snapPersonnel,
             alignment: offAlignment,
             defShell: activeDefShell,
             stopTheRunPriority: defGp.stopTheRunPriority,
             heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
-            schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + offRuleRunRiskMod + aiOffMod + activeRbFreshness,
-            schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + defRuleRunRiskMod + aiDefMod + (dlFreshnessMod * 0.65 + lbFreshnessMod * 0.35),
+            schemeOffMod: offCoherence.offRunMod + offInstallBonus + offFocusRun + offRuleRunRiskMod + aiOffMod + userCoachOffMod + activeRbFreshness,
+            schemeDefMod: defCoherence.defRunMod + schemeInteraction.runDefenseMod + defInstallBonus + defRuleRunRiskMod + aiDefMod + userCoachDefMod + (dlFreshnessMod * 0.65 + lbFreshnessMod * 0.35),
             fatiguePenaltyDef: defFatiguePenalty,
             useDlSubs,
             useLbSubs,
@@ -1150,10 +1239,11 @@ function runHalfSimulation(
           const variance = (Math.random() + Math.random() - 1) * 4.2;
           yardsGained = Math.round(expectedYards + variance);
 
+          const installExplosiveMult = isUserDrive && offInstallTriggered && coach.skills['prep_t4'] ? 1.30 : 1.0;
           const breakawayChance = clamp(
-            0.024 + ((currentRb.attributes.speed - 86) * 0.0028) + (runEval.totalEdge * 0.0025),
+            (0.024 + ((currentRb.attributes.speed - 86) * 0.0028) + (runEval.totalEdge * 0.0025)) * installExplosiveMult,
             0.006,
-            0.095
+            0.13
           );
           if (yardsGained >= 4 && Math.random() < breakawayChance) {
             yardsGained += Math.floor(8 + Math.max(0, currentRb.attributes.speed - 82) * 0.40 + Math.random() * 11);
@@ -1163,10 +1253,16 @@ function runHalfSimulation(
           yardsGained = Math.min(100 - yardLine, Math.max(-4, yardsGained));
           const tackler = selectRunTackler(defenseTeam, activeDefShell, yardsGained, activeDefSubs);
 
+          const rbTouchFumbleMult = isUserDrive && coach.skills['tact_t1'] ? 0.80 : 1.0;
+          const rbClutchFumbleMult = isUserDrive && coach.skills['tact_t5'] && isQ4 ? 0.55 : 1.0;
+          const rbCounterTurnoverMult = !isUserDrive && defInstallTriggered && coach.skills['prep_t5'] ? 1.40 : 1.0;
           const fumbleProb = clamp(
-            0.016 + ((tackler.attributes.hitPower ?? 75) - (currentRb.attributes.carrying ?? 82)) * 0.0009,
-            0.006,
-            0.042
+            (0.016 + ((tackler.attributes.hitPower ?? 75) - (currentRb.attributes.carrying ?? 82)) * 0.0009) *
+              rbTouchFumbleMult *
+              rbClutchFumbleMult *
+              rbCounterTurnoverMult,
+            0.004,
+            0.055
           );
           const isFumble = Math.random() < fumbleProb;
 
@@ -1183,7 +1279,11 @@ function runHalfSimulation(
             isTurnover = true;
             driveActive = false;
             driveResult = 'Fumble';
-            description = `FUMBLE! ${tackler.name} (${tackler.attributes.hitPower} POW) jars the ball loose from ${currentRb.name}! ${defenseTeam.name} recovers!`;
+            const fumbleSpot = clamp(yardLine + Math.max(-3, Math.min(yardsGained, 6)), 1, 99);
+            const flip = computeTurnoverFieldFlip(fumbleSpot, tackler, false);
+            nextPossessionStartYardLine = flip.nextYardLine;
+            const retTxt = flip.returnYards > 0 ? ` and returns it ${flip.returnYards} yds` : '';
+            description = `FUMBLE! ${tackler.name} (${tackler.attributes.hitPower} POW) jars the ball loose from ${currentRb.name}! ${defenseTeam.name} recovers${retTxt} — ball at ${formatFieldSpot(flip.nextYardLine)}!`;
           } else {
             const tag = counterTriggered
               ? `[SCHEME: ${counterTriggered}] `
@@ -1250,14 +1350,15 @@ function runHalfSimulation(
           blitzRate: defGp.defensiveBlitzRate,
           speedRushActive,
           playActionBonus: offGp.offensiveStyle === 'Play Action Heavy' && offAlignment !== 'Spread / Empty' ? 2.0 : 0,
-          schemeOffMod: offCoherence.offPassProMod + offInstallBonus * 0.3 + offFocusPro + offRulePassProRiskMod + aiOffMod * 0.6,
-          schemeDefMod: defCoherence.defPassRushMod + schemeInteraction.passRushMod + defInstallBonus * 0.6 + defFocusRush + defRulePassRushRiskMod + aiDefMod * 0.6 + dlFreshnessMod,
+          schemeOffMod: offCoherence.offPassProMod + offInstallBonus * 0.3 + offFocusPro + offRulePassProRiskMod + aiOffMod * 0.6 + userCoachOffMod * 0.5,
+          schemeDefMod: defCoherence.defPassRushMod + schemeInteraction.passRushMod + defInstallBonus * 0.6 + defFocusRush + defRulePassRushRiskMod + aiDefMod * 0.6 + userCoachDefMod * 0.5 + dlFreshnessMod,
           fatiguePenaltyDef: defFatiguePenalty,
           useDlSubs,
         });
 
         const qbEscapeTrait = (qb.attributes.awareness * 0.55 + qb.attributes.agility * 0.45 - 80) * 0.0018;
-        const baseSackChance = clamp(0.082 - Math.tanh(passPro.edge / 14) * 0.044 - qbEscapeTrait, 0.028, 0.16);
+        const scoutSackReduction = isUserDrive && coach.skills['scout_t4'] ? 0.88 : 1.0;
+        const baseSackChance = clamp((0.082 - Math.tanh(passPro.edge / 14) * 0.044 - qbEscapeTrait) * scoutSackReduction, 0.022, 0.16);
         const sackChance = isScreenPlay ? baseSackChance * 0.12 : baseSackChance;
         const pressureChance = clamp(0.25 - Math.tanh(passPro.edge / 15) * 0.16, 0.07, 0.52);
         const isPressured = !isScreenPlay && Math.random() < pressureChance;
@@ -1384,8 +1485,8 @@ function runHalfSimulation(
             defender.attributes.speed * 0.25;
 
           const screenEdge =
-            (screenOffScore + blitzScreenBonus + covScreenMod + pbScreenBonus + offInstallBonus + offFocusPass * 0.5 + aiOffMod - screenOverusePenalty) -
-            (screenDefScore + defInstallBonus + defFocusCov * 0.5 + aiDefMod - defFatiguePenalty);
+            (screenOffScore + blitzScreenBonus + covScreenMod + pbScreenBonus + offInstallBonus + offFocusPass * 0.5 + aiOffMod + userCoachOffMod * 0.6 - screenOverusePenalty) -
+            (screenDefScore + defInstallBonus + defFocusCov * 0.5 + aiDefMod + userCoachDefMod * 0.6 - defFatiguePenalty);
 
           playMatchupEdgeForUser = isUserDrive ? screenEdge : -screenEdge;
           if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
@@ -1401,15 +1502,27 @@ function runHalfSimulation(
           );
           const isComp = Math.random() < screenCompChance;
           const screenJumpIntRisk = screenEdge <= -5 ? 0.025 : 0.004;
-          const isInt = !isComp && Math.random() < screenJumpIntRisk * 2.0;
+          const screenClutchMult = isUserDrive && coach.skills['tact_t5'] && isQ4 ? 0.55 : 1.0;
+          const screenCounterMult = !isUserDrive && defInstallTriggered && coach.skills['prep_t5'] ? 1.40 : 1.0;
+          const isInt = !isComp && Math.random() < screenJumpIntRisk * 2.0 * screenClutchMult * screenCounterMult;
 
           if (isInt) {
             isTurnover = true;
+            driveActive = false;
+            driveResult = 'Interception';
             yardsGained = 0;
             applyStatDelta(playDeltas, qb, offenseTeam.id, { interceptionsThrown: 1 });
             applyStatDelta(playDeltas, defender, defenseTeam.id, { interceptions: 1 });
             involvedPlayers.interceptor = defender.name;
-            description = `[${resolvedGroup} SCREEN JUMPED] INTERCEPTION! ${defender.name} (${defender.attributes.awareness} AWR) reads the ${resolvedGroup} screen and jumps ${qb.name}'s throw to ${target.name}!`;
+            const pickSpot = clamp(yardLine + 1, 2, 99);
+            const flip = computeTurnoverFieldFlip(pickSpot, defender, true);
+            nextPossessionStartYardLine = flip.nextYardLine;
+            const retTxt = flip.isTouchback
+              ? ' (touchback to OWN 20)'
+              : flip.returnYards > 0
+                ? ` — returned ${flip.returnYards} yds to ${formatFieldSpot(flip.nextYardLine)}!`
+                : ` — ${defenseTeam.name} takes over at ${formatFieldSpot(flip.nextYardLine)}!`;
+            description = `[${resolvedGroup} SCREEN JUMPED] INTERCEPTION! ${defender.name} (${defender.attributes.awareness} AWR) reads the ${resolvedGroup} screen and jumps ${qb.name}'s throw to ${target.name}${retTxt}`;
           } else if (isComp) {
             const dampScreenEdge = Math.tanh(screenEdge / 13) * 13;
             yardsGained = Math.round(4.6 + dampScreenEdge * 0.36 + (Math.random() + Math.random() - 1) * 4.6);
@@ -1546,23 +1659,39 @@ function runHalfSimulation(
                 : rbFreshnessMod;
           const covFreshnessMod = defender.position === 'LB' ? lbFreshnessMod : dbFreshnessMod;
 
+          // Coach Skill Tree passing modifiers (Target Share chemistry, Red Zone Surgical Strike, Film Study WR1 anticipation)
+          const rzPriorityEntry = isUserDrive ? offGp.skillTouches?.find(t => t.redzonePriority) : undefined;
+          const isRzSurgicalStrike =
+            isUserDrive &&
+            isRedZone &&
+            coach.skills['tact_t3'] &&
+            (rzPriorityEntry ? rzPriorityEntry.playerId === target.id : receiverRole === 'WR1' || receiverRole === 'TE1');
+          const rzSurgicalEdge = isRzSurgicalStrike ? 2.8 : 0;
+          const targetMatrixChemistryEdge =
+            isUserDrive && coach.skills['tact_t2'] && (receiverRole === 'WR1' || receiverRole === 'WR2' || receiverRole === 'TE1' || receiverRole === 'RB')
+              ? 1.0
+              : 0;
+          const scoutTargetAnticipationDefEdge =
+            !isUserDrive && coach.skills['scout_t3'] && receiverRole === 'WR1' ? 1.3 : 0;
+
           const recMatch = evaluateReceivingMatchup(target, defender, coverageShell, {
             isRedZone,
             boundarySizeIsoActive: offRules.includes('sub_boundary_size_iso') && (receiverRole === 'WR1' || receiverRole === 'TE1'),
             slotMotionActive: offRules.includes('sub_slot_motion_mismatch') && coverageShell === 'Man' && (receiverRole === 'WR2' || receiverRole === 'WR3' || receiverRole === 'WR4'),
             tempoShiftAdvantage: tempoMismatchCreated,
             bracketHelpDefender: bracketActive ? defSec.fs : undefined,
-            schemeOffMod: clamp(offCoherence.offSeparationMod + offInstallBonus + offFocusPass + offRulePassSepRiskMod + deepCoverageOffMod + deepArmAndSpeedMod + aiOffMod + recFreshnessMod - overTargetedPenalty, -14, 11),
-            schemeDefMod: clamp(defCoherence.defCoverageMod + schemeInteraction.passCoverageMod + defInstallBonus + defFocusCov + defRulePassCovRiskMod + aiDefMod + covFreshnessMod, -12, 10),
+            schemeOffMod: clamp(offCoherence.offSeparationMod + offInstallBonus + offFocusPass + offRulePassSepRiskMod + deepCoverageOffMod + deepArmAndSpeedMod + aiOffMod + userCoachOffMod + targetMatrixChemistryEdge + rzSurgicalEdge + recFreshnessMod - overTargetedPenalty, -14, 13),
+            schemeDefMod: clamp(defCoherence.defCoverageMod + schemeInteraction.passCoverageMod + defInstallBonus + defFocusCov + defRulePassCovRiskMod + aiDefMod + userCoachDefMod + scoutTargetAnticipationDefEdge + covFreshnessMod, -12, 12),
             fatiguePenaltyDef: defFatiguePenalty,
           });
 
           const dampPassEdge = Math.tanh(recMatch.totalEdge / 14) * 14;
           const pressurePenalty = isPressured ? clamp(5.0 - (qb.attributes.awareness - 78) * 0.22, 1.5, 6.5) : 0;
           const qbAccuracyMod = ((qb.attributes.throwAccuracy ?? 78) - 80 - pressurePenalty) * 0.0055;
+          const rzSurgicalCompBoost = isRzSurgicalStrike ? 0.11 : 0;
           const compChance = isDeepShot
             ? clamp(0.39 + dampPassEdge * 0.012 + qbAccuracyMod * 0.85, 0.22, 0.58)
-            : clamp(0.58 + dampPassEdge * 0.0115 + qbAccuracyMod, 0.34, 0.76);
+            : clamp(0.58 + dampPassEdge * 0.0115 + qbAccuracyMod + rzSurgicalCompBoost, 0.34, 0.82);
 
           playMatchupEdgeForUser = isUserDrive ? recMatch.totalEdge : -recMatch.totalEdge;
           if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
@@ -1576,23 +1705,44 @@ function runHalfSimulation(
           const deepIntRiskMod = isDeepShot
             ? (0.018 + (defGp.defensivePrimaryCoverage === 'Cover 4 Quarters' ? 0.022 : defGp.defensivePrimaryCoverage === 'Cover 2 Zone' ? 0.014 : 0))
             : 0;
+          const clutchIntMult = isUserDrive && coach.skills['tact_t5'] && isQ4 ? 0.55 : 1.0;
+          const scoutTargetIntMult = !isUserDrive && coach.skills['scout_t3'] && receiverRole === 'WR1' ? 1.15 : 1.0;
+          const counterIntMult = !isUserDrive && defInstallTriggered && coach.skills['prep_t5'] ? 1.40 : 1.0;
           const intRisk = clamp(
-            0.029 + Math.max(0, -recMatch.totalEdge) * 0.0042 + (isPressured ? 0.014 : 0) + (bracketActive ? 0.016 : 0) + ruleIntRiskMod + deepIntRiskMod + (overTargetedPenalty * 0.004) - ((qb.attributes.awareness - 80) * 0.0007),
-            0.012,
-            0.16
+            (0.029 + Math.max(0, -recMatch.totalEdge) * 0.0042 + (isPressured ? 0.014 : 0) + (bracketActive ? 0.016 : 0) + ruleIntRiskMod + deepIntRiskMod + (overTargetedPenalty * 0.004) - ((qb.attributes.awareness - 80) * 0.0007)) *
+              clutchIntMult *
+              scoutTargetIntMult *
+              counterIntMult,
+            0.008,
+            0.20
           );
           const isInt = !isComp && Math.random() < intRisk * 1.95;
 
           if (isInt) {
             isTurnover = true;
+            driveActive = false;
+            driveResult = 'Interception';
             yardsGained = 0;
             applyStatDelta(playDeltas, qb, offenseTeam.id, { interceptionsThrown: 1 });
             const picker = (bracketActive || (isDeepShot && isTwoHighZone)) && Math.random() < 0.55 ? defSec.fs : defender;
             applyStatDelta(playDeltas, picker, defenseTeam.id, { interceptions: 1 });
             involvedPlayers.interceptor = picker.name;
+
+            const pickAirDepth = isDeepShot
+              ? Math.round(18 + Math.random() * 14)
+              : Math.round(6 + Math.random() * 11);
+            const pickSpot = yardLine + pickAirDepth;
+            const flip = computeTurnoverFieldFlip(pickSpot, picker, true);
+            nextPossessionStartYardLine = flip.nextYardLine;
+            const spotText = flip.isTouchback
+              ? ' (end-zone touchback -> OWN 20)'
+              : flip.returnYards > 0
+                ? ` — returned ${flip.returnYards} yds to ${formatFieldSpot(flip.nextYardLine)}!`
+                : ` — ${defenseTeam.name} takes over at ${formatFieldSpot(flip.nextYardLine)}!`;
+
             description = isDeepShot
-              ? `[DEEP SHOT PICKED] INTERCEPTION! ${picker.name} tracks ${qb.name}'s deep bomb to ${target.name} downfield and picks it off vs ${defGp.defensivePrimaryCoverage}!`
-              : `INTERCEPTION! ${picker.name} jumps ${qb.name}'s forced pass to ${target.name} (${recMatch.totalEdge >= 0 ? '+' : ''}${recMatch.totalEdge.toFixed(1)} matchup vs ${defGp.defensivePrimaryCoverage})!`;
+              ? `[DEEP SHOT PICKED] INTERCEPTION! ${picker.name} tracks ${qb.name}'s deep bomb to ${target.name} downfield and picks it off vs ${defGp.defensivePrimaryCoverage}${spotText}`
+              : `INTERCEPTION! ${picker.name} jumps ${qb.name}'s forced pass to ${target.name} (${recMatch.totalEdge >= 0 ? '+' : ''}${recMatch.totalEdge.toFixed(1)} matchup vs ${defGp.defensivePrimaryCoverage})${spotText}`;
           } else if (isComp) {
             const airDepth = isDeepShot
               ? clamp(
@@ -1612,13 +1762,20 @@ function runHalfSimulation(
               ? Math.max(0, Math.round(1.2 + Math.max(0, target.attributes.speed - defender.attributes.speed) * 0.45 + Math.random() * 5.5))
               : Math.max(0, Math.round(0.8 + yacEdge * 0.12 + Math.random() * 2.4));
 
+            const installPassExplosiveMult = isUserDrive && offInstallTriggered && coach.skills['prep_t4'] ? 1.30 : 1.0;
             const totalExplosiveChance = clamp(
-              0.022 + yacEdge * 0.0028 + recMatch.totalEdge * 0.0028 + defCoherence.defExplosiveRiskMod * 0.45 + schemeInteraction.bigPlayVulnerability * 0.45,
+              (0.022 + yacEdge * 0.0028 + recMatch.totalEdge * 0.0028 + defCoherence.defExplosiveRiskMod * 0.45 + schemeInteraction.bigPlayVulnerability * 0.45) *
+                installPassExplosiveMult,
               0.008,
-              0.13
+              0.17
             );
             if (!isDeepShot && Math.random() < totalExplosiveChance) {
               yac += Math.floor(6 + Math.max(0, target.attributes.speed - defender.attributes.speed) * 0.45 + Math.random() * 10);
+            }
+
+            // Red Zone Surgical Strike extra finish power into the end zone
+            if (isRzSurgicalStrike && yardLine + Math.round(airDepth + yac) >= 96 && Math.random() < 0.35) {
+              yac += 4;
             }
 
             yardsGained = Math.min(100 - yardLine, Math.round(airDepth + yac));
@@ -1803,10 +1960,12 @@ function runHalfSimulation(
             defShell: 'Base (4-3/3-4)',
             stopTheRunPriority: true,
             heavyBoxPowerActive: offRules.includes('sub_heavy_box_power'),
-            schemeOffMod: offCoherence.offRunMod,
-            schemeDefMod: defCoherence.defRunMod,
+            schemeOffMod: offCoherence.offRunMod + userCoachOffMod * 0.5,
+            schemeDefMod: defCoherence.defRunMod + userCoachDefMod * 0.5,
           });
-          const convProb = clamp(0.54 + fourthRunEval.totalEdge * 0.02 - (distance - 1) * 0.07, 0.22, 0.82);
+          // Coach Tactics Tier 4: +25% conversion rate on 4th & short (1-2 yds)
+          const analyticsFourthBoost = isUserDrive && coach.skills['tact_t4'] && distance <= 2 ? 1.25 : 1.0;
+          const convProb = clamp((0.54 + fourthRunEval.totalEdge * 0.02 - (distance - 1) * 0.07) * analyticsFourthBoost, 0.22, 0.88);
           if (Math.random() < convProb) {
             fourthYards = Math.min(99 - yardLine, distance + Math.floor(Math.random() * 2) + 1);
             yardLine = Math.min(99, yardLine + fourthYards);
@@ -1819,9 +1978,10 @@ function runHalfSimulation(
           } else {
             driveActive = false;
             driveResult = 'Turnover on Downs';
+            nextPossessionStartYardLine = clamp(100 - yardLine, 1, 99);
             applyStatDelta(fourthDeltas, offSkill.rb1, offenseTeam.id, { rushAttempts: 1, rushYards: 0 });
             applyStatDelta(fourthDeltas, fourthRunEval.keyDefender, defenseTeam.id, { tackles: 1 });
-            fourthDesc = `[4th DOWN STOP] ${fourthRunEval.keyDefender.name} & ${defenseTeam.name}'s front stuff ${offSkill.rb1.name} on 4th down! Turnover on downs!`;
+            fourthDesc = `[4th DOWN STOP] ${fourthRunEval.keyDefender.name} & ${defenseTeam.name}'s front stuff ${offSkill.rb1.name} on 4th down! Turnover on downs — ${defenseTeam.name} takes over at ${formatFieldSpot(nextPossessionStartYardLine)}!`;
           }
         } else if (canFg) {
           fourthType = 'FieldGoal';
@@ -1834,6 +1994,7 @@ function runHalfSimulation(
             applyStatDelta(fourthDeltas, k, offenseTeam.id, { fgAtt: 1, fgMade: 1 });
             driveResult = 'Field Goal';
             fourthPts = 3;
+            nextPossessionStartYardLine = computeKickoffReturnStart();
             if (offenseTeam.id === homeTeam.id) {
               state.homeScore += 3;
               state.homeQuarterScores[currentQuarter - 1] += 3;
@@ -1845,13 +2006,24 @@ function runHalfSimulation(
           } else {
             applyStatDelta(fourthDeltas, k, offenseTeam.id, { fgAtt: 1 });
             driveResult = 'Turnover on Downs';
-            fourthDesc = `FIELD GOAL MISSED! ${k.name}'s ${fgDist}-yard attempt sails wide.`;
+            // NFL rule: missed FG gives opponent ball at spot of kick (LOS - 7) or OWN 20, whichever is better
+            nextPossessionStartYardLine = clamp(Math.max(20, 100 - Math.max(1, yardLine - 7)), 20, 95);
+            fourthDesc = `FIELD GOAL MISSED! ${k.name}'s ${fgDist}-yard attempt sails wide — ${defenseTeam.name} takes over at ${formatFieldSpot(nextPossessionStartYardLine)}.`;
           }
         } else {
           fourthType = 'Punt';
           driveActive = false;
           driveResult = 'Punt';
-          fourthDesc = `${offenseTeam.name} punts the ball away on 4th & ${distance}.`;
+          const punter = offenseTeam.roster.find(p => p.position === 'P') || k;
+          const puntPower = punter.attributes.kickPower ?? 82;
+          const netPunt = clamp(Math.round(41 + (puntPower - 80) * 0.35 + (Math.random() * 12 - 5)), 31, 55);
+          if (yardLine + netPunt >= 100) {
+            nextPossessionStartYardLine = 20;
+            fourthDesc = `${offenseTeam.name} punts into the end zone for a touchback (${defenseTeam.name} ball at OWN 20).`;
+          } else {
+            nextPossessionStartYardLine = clamp(100 - (yardLine + netPunt), 3, 85);
+            fourthDesc = `${offenseTeam.name} punts ${netPunt} net yds — ${defenseTeam.name} takes over at ${formatFieldSpot(nextPossessionStartYardLine)}.`;
+          }
         }
 
         const fourthClock = Math.min(Math.floor(7 + Math.random() * 5), secondsRemainingInQuarter);
@@ -1884,7 +2056,7 @@ function runHalfSimulation(
           yardsGained: fourthYards,
           isFirstDown: fourthFirst,
           isTouchdown: false,
-          isTurnover: false,
+          isTurnover: driveResult === 'Turnover on Downs',
           isSack: false,
           isExplosivePlay: false,
           involvedPlayers: {},
@@ -1904,7 +2076,7 @@ function runHalfSimulation(
       possessionTeamId: offenseTeam.id,
       startQuarter: startQ,
       startTime: driveStartTime,
-      startYardLine: 25,
+      startYardLine: driveStartYardLine,
       endQuarter: Math.min(endQuarter, currentQuarter),
       endTime: driveEndTime,
       endYardLine: yardLine,
@@ -1914,6 +2086,12 @@ function runHalfSimulation(
       result: driveResult,
       plays: drivePlays,
     });
+
+    // Carry exact field position into the next possession (kickoff after TD/FG, flipped spot after turnover/TOD/punt/missed FG)
+    state.nextDriveYardLine =
+      driveResult === 'Touchdown' || driveResult === 'Field Goal'
+        ? computeKickoffReturnStart()
+        : clamp(nextPossessionStartYardLine, 1, 98);
 
     if (currentQuarter > endQuarter || state.driveCount >= maxDriveLimit) break;
     state.currentPossessionTeamId = offenseTeam.id === homeTeam.id ? awayTeam.id : homeTeam.id;
@@ -1959,6 +2137,8 @@ export function simulateFirstHalf(
     counterExecutionsCount: 0,
     favorableMatchupSnaps: 0,
     totalUserSnaps: 0,
+    nextDriveYardLine: computeKickoffReturnStart(),
+    halftimeAdjustmentActive: false,
     userRb1Carries: 0,
     userQbDesignedCarries: 0,
     userGadgetCarries: 0,
@@ -2007,7 +2187,7 @@ export function simulateFirstHalf(
 }
 
 /**
- * Applies the coach's 1 Offensive + 1 Defensive halftime adjustment and simulates Q3 & Q4
+ * Applies the coach's halftime adjustment(s) and simulates Q3 & Q4
  * from the exact halftime state to produce the final SimResult.
  */
 export function simulateSecondHalf(
@@ -2027,6 +2207,12 @@ export function simulateSecondHalf(
   // Team that kicked off Q1 receives the Q3 opening kickoff
   const q3ReceivingTeamId =
     halftime.openingPossessionTeamId === homeTeam.id ? awayTeam.id : homeTeam.id;
+
+  const hasAnyAdjustment = Boolean(
+    adjustment &&
+      ((adjustment.offense && adjustment.offense.category !== 'none') ||
+        (adjustment.defense && adjustment.defense.category !== 'none'))
+  );
 
   const state: InternalSimState = {
     userTeam,
@@ -2050,6 +2236,8 @@ export function simulateSecondHalf(
     counterExecutionsCount: halftime.counterExecutionsCount,
     favorableMatchupSnaps: halftime.favorableMatchupSnaps,
     totalUserSnaps: halftime.totalUserSnaps,
+    nextDriveYardLine: computeKickoffReturnStart(),
+    halftimeAdjustmentActive: hasAnyAdjustment,
     userRb1Carries: halftime.userRb1Carries,
     userQbDesignedCarries: halftime.userQbDesignedCarries,
     userGadgetCarries: halftime.userGadgetCarries,

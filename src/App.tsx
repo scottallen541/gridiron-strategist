@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { CoachProfile, CoachArchetype, GameDifficulty } from './types/coach';
+import { CoachProfile, CoachArchetype, GameDifficulty, getMaxInstallSlots } from './types/coach';
 import { Team, TeamRecord } from './types/team';
 import { Gameplan, ScoutingReport } from './types/gameplan';
 import { DraftClassInfo, DraftProspect, DraftPick } from './types/draft';
 import { ScheduledGame } from './types/game';
 import { Player } from './types/player';
+import { LeagueNewsItem } from './types/league';
 import { TeamCoachingStaff } from './types/staff';
 import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS, DEFAULT_SUB_STRATEGY_RULES, getMaxActiveSubRules } from './data/maddenPlaybooks';
 import { INITIAL_TEAMS, buildMadden27FreeAgents } from './data/teamsData';
@@ -14,10 +15,19 @@ import {
   generateDraftClass,
   generateInitialDraftPicks,
 } from './engine/draftEngine';
-import { generateLeagueSchedule, simulateLeagueWeek } from './engine/seasonEngine';
+import {
+  createNewsItem,
+  generateInitialLeagueNews,
+  generateLeagueSchedule,
+  simulateLeagueWeek,
+} from './engine/seasonEngine';
 import { generateScoutingReport } from './engine/scoutingEngine';
 import { SimResult, HalftimeState } from './engine/simulationEngine';
-import { deriveDevTrait, calculateXpToNextUpgrade } from './engine/progressionEngine';
+import {
+  applyOffseasonPlayerAgingAndDevelopment,
+  calculateXpToNextUpgrade,
+  deriveDevTrait,
+} from './engine/progressionEngine';
 import {
   CareerSaveMetadata,
   CareerSnapshot,
@@ -45,7 +55,7 @@ import { GameDayView } from './components/GameDayView';
 import { RosterView } from './components/RosterView';
 import { TradeView } from './components/TradeView';
 import { DraftView } from './components/DraftView';
-import { StandingsView } from './components/StandingsView';
+import { LeagueHubView } from './components/LeagueHubView';
 import { CoachTreeView } from './components/CoachTreeView';
 import { CareerOnboardingView, InitialSchemeChoice } from './components/CareerOnboardingView';
 import { HomeScreenView } from './components/HomeScreenView';
@@ -143,7 +153,15 @@ export const App: React.FC = () => {
   // Lock completed weekly games & in-progress 1st-half sessions by "season_week" so a week can NEVER be replayed or re-rolled
   const [completedWeekResults, setCompletedWeekResults] = useState<Record<string, SimResult>>({});
   const [weekHalftimeStates, setWeekHalftimeStates] = useState<Record<string, HalftimeState>>({});
+  const [leagueNews, setLeagueNews] = useState<LeagueNewsItem[]>(() =>
+    generateInitialLeagueNews(INITIAL_TEAMS, 2026)
+  );
   const currentWeekKey = `${seasonYear}_W${currentWeek}`;
+
+  const pushLeagueNews = useCallback((items: LeagueNewsItem[]) => {
+    if (!items || items.length === 0) return;
+    setLeagueNews(prev => [...items, ...prev].slice(0, 150));
+  }, []);
 
   // Weekly Gameplan
   const [gameplan, setGameplan] = useState<Gameplan>({
@@ -226,16 +244,27 @@ export const App: React.FC = () => {
 
   // Advance week handler
   const handleAdvanceWeek = () => {
-    // Simulate rest of the league for this week
+    // Simulate rest of the league for this week (including real player stats, awards & AI transactions!)
     const currentMatchupId = currentMatchup?.id;
-    const { updatedGames, updatedTeams } = simulateLeagueWeek(currentWeek, schedule, allTeams, currentMatchupId);
+    const { updatedGames, updatedTeams, updatedFreeAgents, weeklyNews } = simulateLeagueWeek(
+      currentWeek,
+      schedule,
+      allTeams,
+      currentMatchupId,
+      freeAgents,
+      seasonYear,
+      userTeam.id
+    );
 
     setSchedule(updatedGames);
     setAllTeams(updatedTeams);
+    setFreeAgents(updatedFreeAgents);
+    pushLeagueNews(weeklyNews);
 
     const nextWeek = currentWeek + 1;
     setCurrentWeek(nextWeek);
-    setScoutingPoints(prev => prev + 45); // Weekly scouting budget
+    // Eye for Talent (lead_t1) grants +15 extra weekly draft scouting points (55 vs 40 base)
+    setScoutingPoints(prev => prev + (coach.skills['lead_t1'] ? 55 : 40));
 
     const nextWeekMatch = updatedGames.find(
       g => g.week === nextWeek && (g.homeTeamId === userTeam.id || g.awayTeamId === userTeam.id)
@@ -252,7 +281,7 @@ export const App: React.FC = () => {
       teamId: userTeam.id,
       week: nextWeek,
       opponentTeamId: nextOppId,
-      maxInstallSlots: coach.skills['prep_t2'] ? 2 : 1,
+      maxInstallSlots: getMaxInstallSlots(coach.skills),
       installedPlays: [],
       gameplanReadinessScore: 70,
     }));
@@ -305,6 +334,20 @@ export const App: React.FC = () => {
         return t;
       })
     );
+
+    const acqStr = userAcquiredPlayers.map(p => `${p.position} ${p.name}`).join(', ') || 'draft capital';
+    const lostStr = userLostPlayers.map(p => `${p.position} ${p.name}`).join(', ') || 'draft capital';
+    pushLeagueNews([
+      createNewsItem({
+        week: currentWeek,
+        seasonYear,
+        category: 'transaction',
+        badge: 'TRADE WIRE',
+        headline: `TRADE: ${userTeam.name} & ${targetTeam.name} Complete Deal`,
+        summary: `${userTeam.name} acquired ${acqStr} from ${targetTeam.name} in exchange for ${lostStr}.`,
+        teamIds: [userTeam.id, targetTeam.id],
+      }),
+    ]);
   };
 
   // Prospect scouting point spending (across any draft class)
@@ -434,52 +477,9 @@ export const App: React.FC = () => {
     updatedTempo: TempoStrategy,
     activeSubRules: string[]
   ) => {
-    // 1. Advance age and apply progression/regression across league
-    const progressPlayer = (p: Player): Player => {
-      const newAge = p.age + 1;
-      let newOvr = p.overall;
-
-      // Young talent growth
-      if (newAge <= 25 && p.overall < p.potential) {
-        const growth = Math.min(3, Math.max(1, Math.floor((p.potential - p.overall) / 3)));
-        newOvr = Math.min(99, p.overall + growth);
-      } else if (newAge >= 32) {
-        // Veteran decline
-        const decline = newAge >= 35 ? 2 : 1;
-        newOvr = Math.max(60, p.overall - decline);
-      }
-
-      const yearsRemaining = Math.max(0, p.contract.yearsRemaining - 1);
-
-      return {
-        ...p,
-        age: newAge,
-        overall: newOvr,
-        contract: {
-          ...p.contract,
-          yearsRemaining,
-        },
-        stats: {
-          gamesPlayed: 0,
-          passYards: 0,
-          passTDs: 0,
-          interceptionsThrown: 0,
-          rushAttempts: 0,
-          rushYards: 0,
-          rushTDs: 0,
-          receptions: 0,
-          targets: 0,
-          recYards: 0,
-          recTDs: 0,
-          tackles: 0,
-          sacks: 0,
-          interceptions: 0,
-          forcedFumbles: 0,
-          fgMade: 0,
-          fgAtt: 0,
-        },
-      };
-    };
+    // 1. Advance age and apply uncapped performance-based growth + position-specific physical degradation
+    const progressUserPlayer = (p: Player): Player => applyOffseasonPlayerAgingAndDevelopment(p, coach);
+    const progressAiPlayer = (p: Player): Player => applyOffseasonPlayerAgingAndDevelopment(p);
 
     const resetRecord: TeamRecord = {
       wins: 0,
@@ -494,7 +494,7 @@ export const App: React.FC = () => {
       streak: '0W',
     };
 
-    const finalUserRoster = updatedRoster.map(progressPlayer);
+    const finalUserRoster = updatedRoster.map(progressUserPlayer);
     const userPayroll = finalUserRoster.reduce((sum, p) => sum + p.contract.salaryPerYear, 0);
 
     const offPb = MADDEN_OFFENSIVE_PLAYBOOKS.find(p => p.id === updatedPlaybook) || MADDEN_OFFENSIVE_PLAYBOOKS[0];
@@ -531,7 +531,7 @@ export const App: React.FC = () => {
       if (t.id === userTeam.id) {
         return updatedUserTeam;
       }
-      const progressedRoster = t.roster.map(progressPlayer);
+      const progressedRoster = t.roster.map(progressAiPlayer);
       const payroll = progressedRoster.reduce((sum, p) => sum + p.contract.salaryPerYear, 0);
       return {
         ...t,
@@ -553,6 +553,7 @@ export const App: React.FC = () => {
     setSchedule(newSchedule);
     setCurrentWeek(1);
     setSeasonYear(nextSeason);
+    pushLeagueNews(generateInitialLeagueNews(updatedAllTeams, nextSeason));
 
     // Advance cleanly to next season's draft class (2028, 2029, 2030, 2031 — or generate 2032+ uniquely)
     const nextDraftYear = nextSeason + 1;
@@ -598,7 +599,7 @@ export const App: React.FC = () => {
       tempo: updatedTempo,
       activeSubStrategyRuleIds: activeSubRules.slice(0, getMaxActiveSubRules(coach.skills)),
       skillTouches: [],
-      maxInstallSlots: coach.skills['prep_t2'] ? 2 : 1,
+      maxInstallSlots: getMaxInstallSlots(coach.skills),
       installedPlays: [],
       offensiveStyle: 'Balanced',
       fourthDownAggressiveness: 'Analytics',
@@ -649,6 +650,7 @@ export const App: React.FC = () => {
     gameplan,
     completedWeekResults,
     weekHalftimeStates,
+    leagueNews,
   }), [
     allTeams,
     userTeamId,
@@ -665,6 +667,7 @@ export const App: React.FC = () => {
     gameplan,
     completedWeekResults,
     weekHalftimeStates,
+    leagueNews,
   ]);
 
   // Persist active career to IndexedDB + refresh metadata list
@@ -773,6 +776,11 @@ export const App: React.FC = () => {
       setGameplan(snap.gameplan);
       setCompletedWeekResults(snap.completedWeekResults || {});
       setWeekHalftimeStates(snap.weekHalftimeStates || {});
+      setLeagueNews(
+        snap.leagueNews && snap.leagueNews.length > 0
+          ? snap.leagueNews
+          : generateInitialLeagueNews(snap.allTeams, snap.seasonYear || 2026)
+      );
 
       setActiveCareerId(record.id);
       setActiveSaveName(record.meta.saveName);
@@ -941,6 +949,8 @@ export const App: React.FC = () => {
     const selectedTeam = freshTeams.find((t) => t.id === teamId) || freshTeams[0];
     const defaultSaveName = `${name} — ${selectedTeam.name}`;
 
+    const initialNews = generateInitialLeagueNews(freshTeams, 2026);
+
     const initialSnapshot: CareerSnapshot = {
       allTeams: freshTeams,
       userTeamId: teamId,
@@ -957,6 +967,7 @@ export const App: React.FC = () => {
       gameplan: newGameplan,
       completedWeekResults: {},
       weekHalftimeStates: {},
+      leagueNews: initialNews,
     };
 
     const meta = buildCareerMetadata(newCareerId, defaultSaveName, createdAt, initialSnapshot);
@@ -969,6 +980,7 @@ export const App: React.FC = () => {
     setSeasonYear(2026);
     setCompletedWeekResults({});
     setWeekHalftimeStates({});
+    setLeagueNews(initialNews);
     setDraftClasses(freshDraftClasses);
     setAllPicks(freshPicks);
     setFreeAgents(freshFreeAgents);
@@ -1197,6 +1209,18 @@ export const App: React.FC = () => {
                   };
                 })
               );
+              pushLeagueNews([
+                createNewsItem({
+                  week: currentWeek,
+                  seasonYear,
+                  category: 'transaction',
+                  badge: 'FA SIGNING',
+                  headline: `${userTeam.name} Sign Free Agent ${fa.position} ${fa.name}`,
+                  summary: `${userTeam.name} added ${fa.position} ${fa.name} (${fa.overall} OVR, Age ${fa.age}) on a 1-year, $${fa.contract.salaryPerYear.toFixed(1)}M contract.`,
+                  teamIds: [userTeam.id],
+                  playerName: fa.name,
+                }),
+              ]);
             }}
             onReleaseToFreeAgents={(released) => {
               setFreeAgents(prev => {
@@ -1227,6 +1251,18 @@ export const App: React.FC = () => {
                   };
                 })
               );
+              pushLeagueNews([
+                createNewsItem({
+                  week: currentWeek,
+                  seasonYear,
+                  category: 'transaction',
+                  badge: 'ROSTER CUT',
+                  headline: `${userTeam.name} Release ${released.position} ${released.name}`,
+                  summary: `${userTeam.name} parted ways with ${released.position} ${released.name} (${released.overall} OVR), clearing $${released.contract.salaryPerYear.toFixed(1)}M in cap space.`,
+                  teamIds: [userTeam.id],
+                  playerName: released.name,
+                }),
+              ]);
             }}
           />
         )}
@@ -1254,10 +1290,13 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === 'standings' && (
-          <StandingsView
+          <LeagueHubView
             teams={allTeams}
+            userTeamId={userTeam.id}
             schedule={schedule}
             currentWeek={currentWeek}
+            seasonYear={seasonYear}
+            leagueNews={leagueNews}
           />
         )}
 

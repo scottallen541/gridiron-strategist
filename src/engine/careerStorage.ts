@@ -4,6 +4,7 @@ import { Gameplan } from '../types/gameplan';
 import { DraftClassInfo, DraftProspect, DraftPick } from '../types/draft';
 import { ScheduledGame } from '../types/game';
 import { Player } from '../types/player';
+import { LeagueNewsItem } from '../types/league';
 import { SimResult, HalftimeState } from './simulationEngine';
 import { NavTab } from '../components/Navigation';
 import { MADDEN_OFFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
@@ -52,6 +53,7 @@ export interface CareerSnapshot {
   gameplan: Gameplan;
   completedWeekResults: Record<string, SimResult>;
   weekHalftimeStates: Record<string, HalftimeState>;
+  leagueNews?: LeagueNewsItem[];
 }
 
 export interface CareerSaveRecord {

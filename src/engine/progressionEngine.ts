@@ -416,43 +416,129 @@ export const POSITION_UPGRADE_ARCHETYPES: Record<Position, UpgradeArchetypeBucke
   ],
 };
 
-export function deriveDevTrait(overall: number, potential: number, age: number): DevTrait {
-  if (overall >= 92 || (potential >= 93 && age <= 25)) return 'X-Factor';
-  if (overall >= 86 || (potential >= 88 && age <= 24)) return 'Superstar';
-  if (overall >= 80 || (potential >= 84 && age <= 25)) return 'Star';
+export interface PositionAgeCurve {
+  /** End of prime physical growth window */
+  peakEndAge: number;
+  /** Age where speed & agility begin natural physical decline */
+  physicalDeclineAge: number;
+  /** Age where physical decline accelerates */
+  steepDeclineAge: number;
+  /** Age where strength begins declining (later than speed/agility) */
+  strengthDeclineAge: number;
+  /** Optional arm/leg power decline age (QB throwPower, K/P kickPower) */
+  powerDeclineAge?: number;
+}
+
+export const POSITION_AGE_CURVES: Record<Position, PositionAgeCurve> = {
+  RB:   { peakEndAge: 26, physicalDeclineAge: 28, steepDeclineAge: 30, strengthDeclineAge: 30 },
+  WR:   { peakEndAge: 28, physicalDeclineAge: 30, steepDeclineAge: 32, strengthDeclineAge: 33 },
+  CB:   { peakEndAge: 28, physicalDeclineAge: 30, steepDeclineAge: 32, strengthDeclineAge: 33 },
+  FS:   { peakEndAge: 29, physicalDeclineAge: 30, steepDeclineAge: 33, strengthDeclineAge: 33 },
+  SS:   { peakEndAge: 29, physicalDeclineAge: 30, steepDeclineAge: 33, strengthDeclineAge: 33 },
+  TE:   { peakEndAge: 29, physicalDeclineAge: 31, steepDeclineAge: 33, strengthDeclineAge: 34 },
+  EDGE: { peakEndAge: 29, physicalDeclineAge: 31, steepDeclineAge: 33, strengthDeclineAge: 34 },
+  LB:   { peakEndAge: 29, physicalDeclineAge: 31, steepDeclineAge: 33, strengthDeclineAge: 34 },
+  DT:   { peakEndAge: 30, physicalDeclineAge: 32, steepDeclineAge: 35, strengthDeclineAge: 34 },
+  OT:   { peakEndAge: 30, physicalDeclineAge: 32, steepDeclineAge: 35, strengthDeclineAge: 34 },
+  OG:   { peakEndAge: 30, physicalDeclineAge: 32, steepDeclineAge: 35, strengthDeclineAge: 34 },
+  C:    { peakEndAge: 30, physicalDeclineAge: 32, steepDeclineAge: 35, strengthDeclineAge: 34 },
+  QB:   { peakEndAge: 32, physicalDeclineAge: 33, steepDeclineAge: 36, strengthDeclineAge: 36, powerDeclineAge: 36 },
+  K:    { peakEndAge: 35, physicalDeclineAge: 37, steepDeclineAge: 40, strengthDeclineAge: 38, powerDeclineAge: 37 },
+  P:    { peakEndAge: 35, physicalDeclineAge: 37, steepDeclineAge: 40, strengthDeclineAge: 38, powerDeclineAge: 37 },
+};
+
+export const PHYSICAL_ATTRIBUTE_KEYS: (keyof PlayerAttributes)[] = ['speed', 'agility', 'strength'];
+
+export type PlayerCareerPhase = 'RISING' | 'PRIME' | 'VETERAN' | 'DECLINING';
+
+export function getPlayerCareerPhase(position: Position, age: number): {
+  phase: PlayerCareerPhase;
+  physicalDeclineAge: number;
+  summary: string;
+} {
+  const curve = POSITION_AGE_CURVES[position] || POSITION_AGE_CURVES.WR;
+  if (age <= 24) {
+    return {
+      phase: 'RISING',
+      physicalDeclineAge: curve.physicalDeclineAge,
+      summary: `Uncapped upside via on-field play · Physicals peak through age ${curve.peakEndAge}`,
+    };
+  }
+  if (age < curve.physicalDeclineAge) {
+    return {
+      phase: 'PRIME',
+      physicalDeclineAge: curve.physicalDeclineAge,
+      summary: `Athletic prime · Physical decline begins at age ${curve.physicalDeclineAge} (${position})`,
+    };
+  }
+  if (age < curve.steepDeclineAge) {
+    return {
+      phase: 'VETERAN',
+      physicalDeclineAge: curve.physicalDeclineAge,
+      summary: `Speed/agility tapering (${position} age ${curve.physicalDeclineAge}+) · Technical & IQ still uncapped`,
+    };
+  }
+  return {
+    phase: 'DECLINING',
+    physicalDeclineAge: curve.physicalDeclineAge,
+    summary: `Steep athletic wear (${position} age ${curve.steepDeclineAge}+) · Production preserves mental craft`,
+  };
+}
+
+export function deriveDevTrait(overall: number, _potential: number, age: number): DevTrait {
+  if (overall >= 91) return 'X-Factor';
+  if (overall >= 85 || (overall >= 82 && age <= 23)) return 'Superstar';
+  if (overall >= 79 || (overall >= 76 && age <= 23)) return 'Star';
   return 'Normal';
+}
+
+export function promoteDevTrait(current: DevTrait): DevTrait {
+  if (current === 'Normal') return 'Star';
+  if (current === 'Star') return 'Superstar';
+  if (current === 'Superstar') return 'X-Factor';
+  return 'X-Factor';
 }
 
 export function getDevTraitMultiplier(devTrait: DevTrait): number {
   switch (devTrait) {
     case 'X-Factor':
-      return 1.45;
+      return 1.40;
     case 'Superstar':
-      return 1.28;
+      return 1.25;
     case 'Star':
-      return 1.15;
+      return 1.12;
     default:
       return 1.0;
   }
 }
 
-export function calculateXpToNextUpgrade(age: number, overall: number, potential: number): number {
+/**
+ * XP required for next upgrade is governed ONLY by position-relative age and current overall.
+ * Static Madden potential ratings NEVER cap or gate a player's ceiling.
+ */
+export function calculateXpToNextUpgrade(
+  age: number,
+  overall: number,
+  _unusedPotential?: number,
+  position?: Position
+): number {
+  const curve = position ? POSITION_AGE_CURVES[position] : undefined;
+  const relativeAgeOffset = curve ? age - curve.physicalDeclineAge : age - 30;
   const ageBase =
-    age <= 22 ? 2300 :
-    age <= 24 ? 2900 :
-    age <= 26 ? 3700 :
-    age <= 28 ? 4800 :
-    age <= 30 ? 6400 :
-    8500;
-  const ovrScale = 1 + Math.max(0, overall - 70) * 0.045;
-  const upsideDiscount = potential - overall >= 6 ? 0.86 : potential - overall >= 3 ? 0.93 : 1.0;
-  return Math.round((ageBase * ovrScale * upsideDiscount) / 50) * 50;
+    age <= 22 ? 2200 :
+    age <= 24 ? 2750 :
+    relativeAgeOffset < -3 ? 3400 :
+    relativeAgeOffset < 0 ? 4300 :
+    relativeAgeOffset < 2 ? 5600 :
+    7400;
+  const ovrScale = 1 + Math.max(0, overall - 70) * 0.042;
+  return Math.round((ageBase * ovrScale) / 50) * 50;
 }
 
 export function ensurePlayerProgression(player: Player): Player {
   const devTrait = player.devTrait ?? deriveDevTrait(player.overall, player.potential, player.age);
   const xpToNextUpgrade =
-    player.xpToNextUpgrade ?? calculateXpToNextUpgrade(player.age, player.overall, player.potential);
+    player.xpToNextUpgrade ?? calculateXpToNextUpgrade(player.age, player.overall, undefined, player.position);
   return {
     ...player,
     devTrait,
@@ -468,12 +554,11 @@ function clamp99(val: number): number {
 }
 
 /**
- * Recomputes a scouting-summary OVR from a player's granular attributes.
- * Never lowers a player's existing OVR after an upgrade.
+ * Computes raw scouting-summary OVR directly from a player's granular attributes (can rise OR fall).
  */
-export function computeOverallFromAttributes(position: Position, a: PlayerAttributes, currentOverall: number): number {
+export function computeRawOverallFromAttributes(position: Position, a: PlayerAttributes, fallbackOverall: number = 70): number {
   const val = (k: keyof PlayerAttributes, fallback = 65) => a[k] ?? fallback;
-  let weighted = currentOverall;
+  let weighted = fallbackOverall;
 
   switch (position) {
     case 'QB':
@@ -515,7 +600,15 @@ export function computeOverallFromAttributes(position: Position, a: PlayerAttrib
       break;
   }
 
-  return clamp99(Math.max(currentOverall, Math.round(weighted)));
+  return clamp99(Math.round(weighted));
+}
+
+/**
+ * Recomputes a scouting-summary OVR from a player's granular attributes.
+ * Never lowers a player's existing OVR after an upgrade.
+ */
+export function computeOverallFromAttributes(position: Position, a: PlayerAttributes, currentOverall: number): number {
+  return clamp99(Math.max(currentOverall, computeRawOverallFromAttributes(position, a, currentOverall)));
 }
 
 /**
@@ -611,26 +704,40 @@ export function applyArchetypeUpgrade(
   const attrs: PlayerAttributes = { ...player.attributes };
   const changes: PlayerAttributeChange[] = [];
 
-  // Deterministic-feeling yet slightly varied Madden upgrade point pool:
-  // Young / high-upside players get 4 attribute pts per upgrade; vets/90+ get 3 attribute pts.
+  const curve = POSITION_AGE_CURVES[player.position] || POSITION_AGE_CURVES.WR;
+  const pastPhysicalPrime = player.age >= curve.physicalDeclineAge;
+  const pastStrengthPrime = player.age >= curve.strengthDeclineAge;
+  const pastPowerPrime = curve.powerDeclineAge !== undefined && player.age >= curve.powerDeclineAge;
+
+  const isPhysicallyCappedByAge = (attrKey: keyof PlayerAttributes): boolean => {
+    if (pastPhysicalPrime && (attrKey === 'speed' || attrKey === 'agility')) return true;
+    if (pastStrengthPrime && attrKey === 'strength') return true;
+    if (pastPowerPrime && (attrKey === 'throwPower' || attrKey === 'kickPower')) return true;
+    return false;
+  };
+
+  // Uncapped performance-driven attribute budget (never limited by Madden potential!):
+  // Young players in their physical prime get 4 pts; prime vets get 3 pts; 94+ icons get 2 pts.
   const totalBudget =
-    player.age <= 24 && player.overall < 88 ? 4 :
-    player.overall >= 93 ? 2 :
+    player.age <= 24 && player.overall < 90 ? 4 :
+    player.overall >= 94 ? 2 :
     3;
 
   const candidateOrder: (keyof PlayerAttributes)[] = [
     ...bucket.primaryAttrs,
     ...bucket.secondaryAttrs,
+    'awareness',
   ];
 
   // Track deltas per attribute
   const deltaMap = new Map<keyof PlayerAttributes, number>();
   let remaining = totalBudget;
 
-  // Pass 1: invest in primary attributes first (favoring lower-rated ones below 99)
+  // Pass 1: invest in primary attributes first (redirecting past-prime physicals to technical/mental skills)
   const sortedPrimary = [...bucket.primaryAttrs].sort((a, b) => (attrs[a] ?? 70) - (attrs[b] ?? 70));
   for (const attrKey of sortedPrimary) {
     if (remaining <= 0) break;
+    if (isPhysicallyCappedByAge(attrKey)) continue;
     const cur = attrs[attrKey] ?? 65;
     if (cur >= 99) continue;
     const boost = remaining >= 2 && cur <= 89 ? 2 : 1;
@@ -642,9 +749,10 @@ export function applyArchetypeUpgrade(
     }
   }
 
-  // Pass 2: distribute remaining point(s) into secondary or remaining primary attributes
+  // Pass 2: distribute remaining point(s) into secondary or remaining technical/mental attributes
   for (const attrKey of candidateOrder) {
     if (remaining <= 0) break;
+    if (isPhysicallyCappedByAge(attrKey)) continue;
     const cur = attrs[attrKey] ?? 65;
     if (cur >= 99) continue;
     if ((deltaMap.get(attrKey) || 0) >= 2) continue;
@@ -653,7 +761,7 @@ export function applyArchetypeUpgrade(
     remaining -= 1;
   }
 
-  // Fallback if all bucket attrs are 99: bump awareness
+  // Fallback if all eligible bucket attrs are 99: bump awareness
   if (deltaMap.size === 0 && attrs.awareness < 99) {
     attrs.awareness += 1;
     deltaMap.set('awareness', 1);
@@ -672,7 +780,6 @@ export function applyArchetypeUpgrade(
 
   const overallBefore = player.overall;
   const computedOvr = computeOverallFromAttributes(player.position, attrs, overallBefore);
-  // Guarantee at least +1 OVR bump if the player isn't already 99 and gained >= 3 granular points
   const overallAfter =
     computedOvr > overallBefore
       ? computedOvr
@@ -701,6 +808,7 @@ export function applyArchetypeUpgrade(
     schemeFitUpgraded,
   };
 
+  // Potential no longer caps players; keep field synced >= overallAfter for legacy compatibility
   const nextPotential = Math.max(player.potential, overallAfter);
   const updatedPlayer: Player = {
     ...player,
@@ -709,7 +817,7 @@ export function applyArchetypeUpgrade(
     schemeFit: nextSchemeFit,
     attributes: attrs,
     upgradePoints: Math.max(0, (player.upgradePoints ?? 1) - 1),
-    xpToNextUpgrade: calculateXpToNextUpgrade(player.age, overallAfter, nextPotential),
+    xpToNextUpgrade: calculateXpToNextUpgrade(player.age, overallAfter, undefined, player.position),
     morale: Math.min(100, player.morale + 3),
     recentGains: [record, ...(player.recentGains ?? [])].slice(0, 8),
   };
@@ -968,16 +1076,32 @@ export function applyWeeklyPlayerProgression(
       }
     }
 
-    // 3. Multipliers (Dev Trait, Age curve, Scheme Fit, Coach 'Player Developer', Gameplan Target)
-    const devTrait = player.devTrait || 'Normal';
+    // 3. Multipliers (Performance-earned Dev Trait, Position-Relative Age curve, Scheme Fit, Coach 'Player Developer', Gameplan Target)
+    let devTrait = player.devTrait || 'Normal';
+
+    // Breakout On-Field Performance Dev Promotion (performance alone can unlock Star -> Superstar -> X-Factor!)
+    const isBreakoutWeek =
+      (player.position === 'QB' && gs && gs.passYards >= 330 && gs.passTDs >= 3 && gs.interceptionsThrown === 0) ||
+      (player.position === 'RB' && gs && gs.rushYards + gs.recYards >= 145 && gs.rushTDs + gs.recTDs >= 2) ||
+      ((player.position === 'WR' || player.position === 'TE') && gs && gs.recYards >= 135 && gs.recTDs >= 2) ||
+      ((player.position === 'EDGE' || player.position === 'DT') && gs && gs.sacks >= 2.5) ||
+      (player.position === 'LB' && gs && (gs.tackles >= 11 || gs.sacks >= 2 || gs.interceptions >= 2)) ||
+      ((player.position === 'CB' || player.position === 'FS' || player.position === 'SS') && gs && gs.interceptions >= 2);
+    if (isBreakoutWeek && devTrait !== 'X-Factor' && Math.random() < 0.45) {
+      devTrait = promoteDevTrait(devTrait);
+      bonusTags.push(`BREAKOUT -> ${devTrait.toUpperCase()}`);
+    }
+
     let multiplier = getDevTraitMultiplier(devTrait);
 
+    const posCurve = POSITION_AGE_CURVES[player.position] || POSITION_AGE_CURVES.WR;
+    const yearsToPhysicalDecline = posCurve.physicalDeclineAge - player.age;
     const ageMult =
-      player.age <= 23 ? 1.2 :
-      player.age <= 25 ? 1.1 :
-      player.age <= 28 ? 1.0 :
-      player.age <= 30 ? 0.78 :
-      0.58;
+      player.age <= 23 ? 1.22 :
+      yearsToPhysicalDecline >= 4 ? 1.12 :
+      yearsToPhysicalDecline >= 1 ? 1.0 :
+      yearsToPhysicalDecline >= -1 ? 0.82 :
+      0.64;
     multiplier *= ageMult;
 
     if (player.schemeFit === 'Scheme Fit') {
@@ -1015,13 +1139,12 @@ export function applyWeeklyPlayerProgression(
     const xpEarned = Math.max(50, Math.round(Math.max(40, rawXp) * 0.65 * multiplier));
     const oldXp = player.xp ?? 0;
     let newXp = oldXp + xpEarned;
-    let xpReq = player.xpToNextUpgrade ?? calculateXpToNextUpgrade(player.age, player.overall, player.potential);
+    let xpReq = player.xpToNextUpgrade ?? calculateXpToNextUpgrade(player.age, player.overall, undefined, player.position);
     let upgradePointsEarned = 0;
 
     while (newXp >= xpReq) {
       newXp -= xpReq;
       upgradePointsEarned += 1;
-      // Slightly increase next bar so players don't gain multiple points every single week
       xpReq = Math.round((xpReq * 1.1) / 50) * 50;
     }
 
@@ -1029,6 +1152,7 @@ export function applyWeeklyPlayerProgression(
 
     player = {
       ...player,
+      devTrait,
       stats: updatedStats,
       xp: newXp,
       xpToNextUpgrade: xpReq,
@@ -1080,5 +1204,186 @@ export function applyWeeklyPlayerProgression(
       roster: updatedRoster,
     },
     playerXpUpdates: updates,
+  };
+}
+
+/**
+ * Computes a 0..100 season production score from actual on-field stats.
+ * Drives uncapped offseason technical/mental progression (replaces static Madden potential caps).
+ */
+function computeSeasonProductionScore(p: Player): number {
+  const s = p.stats;
+  if (!s || s.gamesPlayed === 0) return p.depthChartOrder === 1 ? 35 : 22;
+
+  switch (p.position) {
+    case 'QB':
+      return Math.min(100, Math.round((s.passYards / 46) + s.passTDs * 2.1 + (s.rushYards / 28) - s.interceptionsThrown * 1.8));
+    case 'RB':
+      return Math.min(100, Math.round(((s.rushYards + s.recYards) / 14) + (s.rushTDs + s.recTDs) * 2.8));
+    case 'WR':
+      return Math.min(100, Math.round((s.recYards / 12.5) + s.recTDs * 3.0 + (s.receptions * 0.25)));
+    case 'TE':
+      return Math.min(100, Math.round((s.recYards / 9.5) + s.recTDs * 3.5 + (s.receptions * 0.35)));
+    case 'EDGE':
+    case 'DT':
+      return Math.min(100, Math.round(s.sacks * 6.5 + s.tackles * 0.7 + s.forcedFumbles * 6));
+    case 'LB':
+      return Math.min(100, Math.round(s.tackles * 0.65 + s.sacks * 5 + s.interceptions * 10 + s.forcedFumbles * 6));
+    case 'CB':
+    case 'FS':
+    case 'SS':
+      return Math.min(100, Math.round(s.interceptions * 14 + s.tackles * 0.55 + s.forcedFumbles * 6 + s.gamesPlayed * 1.5));
+    case 'OT':
+    case 'OG':
+    case 'C':
+      return Math.min(100, Math.round(s.gamesPlayed * 3.8 + (p.depthChartOrder === 1 ? 18 : 6)));
+    case 'K':
+    case 'P':
+      return Math.min(100, Math.round(s.fgMade * 2.6 + s.gamesPlayed * 2));
+    default:
+      return 35;
+  }
+}
+
+const POSITION_TECHNICAL_ATTRS: Record<Position, (keyof PlayerAttributes)[]> = {
+  QB: ['throwAccuracy', 'awareness'],
+  RB: ['breakTackle', 'carrying', 'catching', 'routeRunning', 'awareness'],
+  WR: ['routeRunning', 'catching', 'awareness'],
+  TE: ['catching', 'routeRunning', 'runBlock', 'passBlock', 'awareness'],
+  OT: ['passBlock', 'runBlock', 'awareness'],
+  OG: ['passBlock', 'runBlock', 'awareness'],
+  C: ['passBlock', 'runBlock', 'awareness'],
+  EDGE: ['passRush', 'blockShedding', 'tackle', 'awareness'],
+  DT: ['blockShedding', 'passRush', 'tackle', 'awareness'],
+  LB: ['tackle', 'zoneCoverage', 'blockShedding', 'awareness'],
+  CB: ['manCoverage', 'zoneCoverage', 'awareness'],
+  FS: ['zoneCoverage', 'manCoverage', 'tackle', 'awareness'],
+  SS: ['zoneCoverage', 'tackle', 'hitPower', 'awareness'],
+  K: ['kickAccuracy', 'awareness'],
+  P: ['kickAccuracy', 'awareness'],
+};
+
+/**
+ * Offseason Aging & Performance-Driven Development Engine:
+ * - NO Madden potential ceiling! Players improve purely from on-field production, age window, and coach dev.
+ * - Position-specific physical degradation: speed, agility, strength, and arm/leg power decay naturally
+ *   once a player passes their position's decline age (e.g. RB 28+, WR/CB 30+, LB/EDGE/TE 31+, OL/DT 32+, QB 33+).
+ * - Technical & mental ratings can STILL improve or hold steady into a player's 30s if they produce!
+ */
+export function applyOffseasonPlayerAgingAndDevelopment(
+  rawPlayer: Player,
+  coach?: CoachProfile
+): Player {
+  const player = ensurePlayerProgression(rawPlayer);
+  const newAge = player.age + 1;
+  const curve = POSITION_AGE_CURVES[player.position] || POSITION_AGE_CURVES.WR;
+  const attrs: PlayerAttributes = { ...player.attributes };
+
+  const prodScore = computeSeasonProductionScore(player);
+  const coachDevBoost = coach?.skills['lead_t4'] && newAge < 25 ? 1.25 : 1.0;
+
+  // 1) Performance-Driven Technical & Mental Growth (completely uncapped by static potential!)
+  let techGrowthPoints = 0;
+  if (prodScore >= 78) techGrowthPoints = 4;
+  else if (prodScore >= 60) techGrowthPoints = 3;
+  else if (prodScore >= 42) techGrowthPoints = 2;
+  else if (newAge <= 24) techGrowthPoints = 2;
+  else if (newAge <= curve.peakEndAge) techGrowthPoints = 1;
+
+  techGrowthPoints = Math.round(techGrowthPoints * coachDevBoost);
+
+  // Young players in physical prime can also gain +1 athletic burst from NFL strength & conditioning
+  if (newAge <= 23 && prodScore >= 50) {
+    if (attrs.strength < 99) attrs.strength = Math.min(99, attrs.strength + 1);
+    if (attrs.agility < 99 && prodScore >= 65) attrs.agility = Math.min(99, attrs.agility + 1);
+  }
+
+  const techKeys = POSITION_TECHNICAL_ATTRS[player.position] || ['awareness'];
+  for (let i = 0; i < techGrowthPoints; i++) {
+    const key = techKeys[i % techKeys.length];
+    const cur = attrs[key] ?? 70;
+    if (cur < 99) {
+      attrs[key] = Math.min(99, cur + 1);
+    }
+  }
+
+  // Promote Dev Trait after elite full-season production
+  let nextDevTrait: DevTrait = player.devTrait || 'Normal';
+  if (prodScore >= 82 && nextDevTrait !== 'X-Factor') {
+    nextDevTrait = promoteDevTrait(nextDevTrait);
+  }
+
+  // 2) Position-Specific Physical Attribute Degradation
+  if (newAge >= curve.physicalDeclineAge) {
+    const yearsPast = newAge - curve.physicalDeclineAge;
+    const isSteep = newAge >= curve.steepDeclineAge;
+    const speedDrop = isSteep ? Math.min(5, 2 + Math.floor(yearsPast / 2)) : 1 + (yearsPast >= 1 ? 1 : 0);
+    const agilityDrop = isSteep ? Math.min(5, 2 + Math.floor(yearsPast / 2)) : 1;
+
+    attrs.speed = Math.max(45, attrs.speed - speedDrop);
+    attrs.agility = Math.max(45, attrs.agility - agilityDrop);
+
+    // Subtle hit to breakTackle on aging RBs once speed/burst fades
+    if (player.position === 'RB' && isSteep && attrs.breakTackle !== undefined) {
+      attrs.breakTackle = Math.max(50, attrs.breakTackle - 1);
+    }
+  }
+
+  if (newAge >= curve.strengthDeclineAge) {
+    const strDrop = newAge >= curve.steepDeclineAge + 1 ? 2 : 1;
+    attrs.strength = Math.max(45, attrs.strength - strDrop);
+  }
+
+  if (curve.powerDeclineAge !== undefined && newAge >= curve.powerDeclineAge) {
+    const pwrDrop = newAge >= curve.powerDeclineAge + 2 ? 2 : 1;
+    if (player.position === 'QB' && attrs.throwPower !== undefined) {
+      attrs.throwPower = Math.max(60, attrs.throwPower - pwrDrop);
+    }
+    if ((player.position === 'K' || player.position === 'P') && attrs.kickPower !== undefined) {
+      attrs.kickPower = Math.max(65, attrs.kickPower - pwrDrop);
+    }
+  }
+
+  // 3) Recompute overall naturally from actual attribute delta (so physical decline lowers OVR while elite craft can offset it!)
+  const rawBefore = computeRawOverallFromAttributes(player.position, player.attributes, player.overall);
+  const rawAfter = computeRawOverallFromAttributes(player.position, attrs, player.overall);
+  const naturalDelta = rawAfter - rawBefore;
+  const newOvr = clamp99(Math.max(55, player.overall + naturalDelta));
+
+  const yearsRemaining = Math.max(0, player.contract.yearsRemaining - 1);
+
+  return {
+    ...player,
+    age: newAge,
+    overall: newOvr,
+    potential: Math.max(player.potential, newOvr),
+    devTrait: nextDevTrait,
+    attributes: attrs,
+    xpToNextUpgrade: calculateXpToNextUpgrade(newAge, newOvr, undefined, player.position),
+    contract: {
+      ...player.contract,
+      yearsRemaining,
+    },
+    stats: {
+      gamesPlayed: 0,
+      passAttempts: 0,
+      passCompletions: 0,
+      passYards: 0,
+      passTDs: 0,
+      interceptionsThrown: 0,
+      rushAttempts: 0,
+      rushYards: 0,
+      rushTDs: 0,
+      receptions: 0,
+      targets: 0,
+      recYards: 0,
+      recTDs: 0,
+      tackles: 0,
+      sacks: 0,
+      interceptions: 0,
+      forcedFumbles: 0,
+      fgMade: 0,
+      fgAtt: 0,
+    },
   };
 }

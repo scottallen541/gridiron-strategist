@@ -110,10 +110,35 @@ export const CoachTreeView: React.FC<CoachTreeViewProps> = ({
         </div>
       </div>
 
+      {/* Active On-Field & GM Coaching Bonuses Summary */}
+      <div className="draft-panel p-4 space-y-2">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <span className="font-heading text-xs font-bold uppercase tracking-wider text-[#14171A] flex items-center gap-1.5">
+            <Award className="w-4 h-4 text-[#15803D]" />
+            <span>Active On-Field &amp; Front Office Bonuses ({COACH_SKILL_NODES.filter(n => coach.skills[n.id]).length} / {COACH_SKILL_NODES.length} Unlocked)</span>
+          </span>
+          <span className="font-tech text-[10px] text-[#4E565E]">
+            Every skill tier — including Film Study &amp; Scouting — delivers real on-field simulation or GM value.
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {COACH_SKILL_NODES.filter(n => coach.skills[n.id]).map(n => (
+            <span
+              key={n.id}
+              title={n.onFieldBenefit || n.effectDescription}
+              className="font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] bg-[#15803D]/10 text-[#15803D] border border-[#15803D]/40"
+            >
+              ✓ {n.name}
+            </span>
+          ))}
+        </div>
+      </div>
+
       {/* Category Selection Tabs */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
         {categories.map(cat => {
           const isSelected = selectedCategory === cat.id;
+          const unlockedInCat = COACH_SKILL_NODES.filter(n => n.category === cat.id && coach.skills[n.id]).length;
           return (
             <button
               key={cat.id}
@@ -128,9 +153,14 @@ export const CoachTreeView: React.FC<CoachTreeViewProps> = ({
                   : 'bg-[#FAFBF9] border-[#1C2127] hover:bg-[#F2F4F0] text-[#4E565E] hover:text-[#14171A]'
               }`}
             >
-              <div className="flex items-center gap-2 font-black text-sm">
-                {cat.icon}
-                <span>{cat.label}</span>
+              <div className="flex items-center justify-between gap-2 font-black text-sm">
+                <div className="flex items-center gap-2">
+                  {cat.icon}
+                  <span>{cat.label}</span>
+                </div>
+                <span className={`font-tech text-[10px] px-1.5 py-0.5 rounded-[2px] ${isSelected ? 'bg-[#FAFBF9]/20 text-[#FAFBF9]' : 'bg-[#E7EBE4] text-[#4E565E]'}`}>
+                  {unlockedInCat}/5
+                </span>
               </div>
             </button>
           );
@@ -156,7 +186,6 @@ export const CoachTreeView: React.FC<CoachTreeViewProps> = ({
               const unlocked = isNodeUnlocked(node);
               const canUnlock = canUnlockNode(node);
               const isSelected = selectedNode?.id === node.id;
-              const hasPrereq = node.prerequisiteId ? coach.skills[node.prerequisiteId] : true;
 
               return (
                 <div key={node.id} className="relative">
@@ -174,11 +203,11 @@ export const CoachTreeView: React.FC<CoachTreeViewProps> = ({
                         ? 'bg-[#FAFBF9] border-emerald-500/40 hover:border-emerald-500/70'
                         : canUnlock
                         ? 'bg-[#FAFBF9] border-amber-500/50 hover:border-amber-400'
-                        : 'bg-[#E7EBE4] border-[#1C2127]/35 opacity-60'
+                        : 'bg-[#E7EBE4] border-[#1C2127]/35 opacity-65'
                     }`}
                   >
-                    <div className="flex items-center gap-3.5">
-                      <div className={`w-11 h-11 rounded-[2px] flex items-center justify-center font-black text-sm ${
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <div className={`w-11 h-11 rounded-[2px] flex items-center justify-center font-black text-sm shrink-0 ${
                         unlocked
                           ? 'bg-emerald-500/20 text-[#15803D] border border-emerald-500/50'
                           : canUnlock
@@ -194,28 +223,37 @@ export const CoachTreeView: React.FC<CoachTreeViewProps> = ({
                         )}
                       </div>
 
-                      <div>
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <span className="text-xs font-black uppercase text-[#1D4ED8]">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-tech text-[10px] font-bold uppercase text-[#1D4ED8]">
                             Tier {node.tier}
                           </span>
                           <span className="text-sm font-extrabold text-[#14171A]">
                             {node.name}
                           </span>
                         </div>
-                        <div className="text-xs text-[#14171A] leading-tight">
-                          {node.effectDescription}
-                        </div>
+                        {node.controlUnlock && (
+                          <div className="text-[11px] text-[#4E565E] leading-snug">
+                            <span className="font-tech font-bold text-[#1D4ED8] uppercase mr-1">Control/Intel:</span>
+                            {node.controlUnlock}
+                          </div>
+                        )}
+                        {node.onFieldBenefit && (
+                          <div className="text-[11px] text-[#14171A] font-semibold leading-snug">
+                            <span className="font-tech font-bold text-[#15803D] uppercase mr-1">On-Field/GM:</span>
+                            {node.onFieldBenefit}
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     <div className="shrink-0 text-right">
                       {unlocked ? (
-                        <span className="text-xs font-black text-[#15803D] bg-[#15803D]/8 px-2.5 py-1 rounded-lg border border-[#15803D]/50">
-                          Active
+                        <span className="text-xs font-black text-[#15803D] bg-[#15803D]/8 px-2.5 py-1 rounded-[2px] border border-[#15803D]/50">
+                          ACTIVE
                         </span>
                       ) : (
-                        <div className="text-xs font-black text-[#B45309]">
+                        <div className="font-tech text-xs font-bold text-[#B45309]">
                           {node.cost} PTS
                         </div>
                       )}
@@ -234,41 +272,55 @@ export const CoachTreeView: React.FC<CoachTreeViewProps> = ({
           </div>
 
           {selectedNode ? (
-            <div className="space-y-4">
+            <div className="space-y-3.5">
               <div>
-                <span className="text-xs font-black px-2 py-0.5 rounded bg-blue-500/20 text-[#1D4ED8] border border-blue-500/30">
-                  Tier {selectedNode.tier} • {selectedNode.category.toUpperCase()}
+                <span className="font-tech text-[10px] font-bold px-2 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/40">
+                  TIER {selectedNode.tier} • {selectedNode.category.toUpperCase()}
                 </span>
-                <h3 className="text-xl font-black text-[#14171A] mt-1.5">{selectedNode.name}</h3>
-                <p className="text-xs text-[#4E565E] mt-2 leading-relaxed">
+                <h3 className="font-display text-2xl font-bold text-[#14171A] mt-1.5 leading-tight">{selectedNode.name}</h3>
+                <p className="text-xs text-[#4E565E] mt-1.5 leading-relaxed">
                   {selectedNode.description}
                 </p>
               </div>
 
-              {/* In-Game Effect */}
-              <div className="bg-[#F2F4F0] border border-[#C8D0C5] rounded-[2px] p-3.5 space-y-1">
-                <div className="text-xs font-extrabold text-[#15803D] flex items-center gap-1.5">
+              {/* Control / Intel Unlock */}
+              {selectedNode.controlUnlock && (
+                <div className="bg-[#1D4ED8]/5 border border-[#1D4ED8]/30 rounded-[2px] p-3 space-y-1">
+                  <div className="font-tech text-[10px] font-bold uppercase text-[#1D4ED8] flex items-center gap-1.5">
+                    <Sliders className="w-3.5 h-3.5" />
+                    <span>Control / Intel Unlocked</span>
+                  </div>
+                  <div className="text-xs text-[#14171A] font-medium leading-relaxed">
+                    {selectedNode.controlUnlock}
+                  </div>
+                </div>
+              )}
+
+              {/* Tangible On-Field / GM Performance Benefit */}
+              <div className="bg-[#15803D]/5 border border-[#15803D]/35 rounded-[2px] p-3 space-y-1">
+                <div className="font-tech text-[10px] font-bold uppercase text-[#15803D] flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Unlocks In-Game:</span>
+                  <span>Tangible On-Field / GM Bonus</span>
                 </div>
                 <div className="text-xs text-[#14171A] font-semibold leading-relaxed">
-                  {selectedNode.effectDescription}
+                  {selectedNode.onFieldBenefit || selectedNode.effectDescription}
                 </div>
               </div>
 
               {/* Unlock Action Button */}
               {isNodeUnlocked(selectedNode) ? (
-                <div className="bg-[#15803D]/8 border border-emerald-500/40 text-[#15803D] rounded-[2px] p-3 text-center text-xs font-bold flex items-center justify-center gap-2">
+                <div className="bg-[#15803D]/8 border border-[#15803D]/50 text-[#15803D] rounded-[2px] p-3 text-center text-xs font-bold flex items-center justify-center gap-2">
                   <Check className="w-4 h-4 text-[#15803D]" />
-                  <span>Ability Mastered & Active</span>
+                  <span>Ability Mastered &amp; Active</span>
                 </div>
               ) : canUnlockNode(selectedNode) ? (
                 <button
+                  type="button"
                   onClick={() => handleUnlockClick(selectedNode)}
-                  className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-sm py-3 rounded-[2px] transition-all shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex items-center justify-center gap-2 hover:scale-[1.02]"
+                  className="w-full bg-[#B45309] hover:bg-[#14171A] text-[#FAFBF9] font-heading font-bold uppercase text-sm py-3 rounded-[2px] transition-all shadow-[3px_3px_0_rgba(20,23,26,0.12)] flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Zap className="w-4 h-4 fill-slate-950" />
-                  <span>Unlock for {selectedNode.cost} Skill Points</span>
+                  <Zap className="w-4 h-4 fill-current" />
+                  <span>Unlock for {selectedNode.cost} Skill Point{selectedNode.cost === 1 ? '' : 's'}</span>
                 </button>
               ) : (
                 <div className="bg-[#F2F4F0] border border-[#C8D0C5] text-[#4E565E] rounded-[2px] p-3 text-center text-xs space-y-1">
