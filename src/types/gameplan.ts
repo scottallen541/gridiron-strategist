@@ -134,7 +134,165 @@ export type QbRunStyle =
 
 export interface QbRunPlan {
   targetCarries: number; // 0 to 14 designed QB carries per game
-  style: QbRunStyle;
+  /** Legacy optional field; designed QB run concepts are now derived automatically from playbook/scheme/gameplan */
+  style?: QbRunStyle;
+}
+
+export interface QbRunConceptMix {
+  readOptionPct: number;
+  qbPowerPct: number;
+  bootlegSweepPct: number;
+  primaryConcept: QbRunStyle;
+}
+
+/**
+ * Automatically derives the team's Designed QB Run concept distribution
+ * directly from the installed Playbook, Offensive Style, Personnel, Alignment, and QB traits.
+ */
+export function deriveQbRunConceptMix(
+  gp: Pick<Gameplan, 'offensivePlaybookId' | 'offensiveStyle' | 'personnelPackage' | 'formationAlignment'>,
+  qb: { weightLbs?: number; attributes: { speed: number; breakTackle?: number } },
+  situational?: { down?: number; distance?: number; yardLine?: number }
+): QbRunConceptMix {
+  let readW = 35;
+  let powerW = 35;
+  let bootW = 30;
+
+  // 1) Base Playbook Identity
+  switch (gp.offensivePlaybookId) {
+    case 'pb_bal': // Pistol Spread Option
+      readW = 62; powerW = 26; bootW = 12;
+      break;
+    case 'pb_phi': // Modern RPO Spread
+      readW = 48; powerW = 40; bootW = 12;
+      break;
+    case 'pb_sf': // Outside Zone & Boot
+      readW = 18; powerW = 14; bootW = 68;
+      break;
+    case 'pb_mia': // Motion Track Speed
+      readW = 30; powerW = 10; bootW = 60;
+      break;
+    case 'pb_det': // Power Gap Play-Action
+      readW = 12; powerW = 54; bootW = 34;
+      break;
+    case 'pb_buf': // Vertical Spread Air
+      readW = 34; powerW = 46; bootW = 20;
+      break;
+    case 'pb_kc': // West Coast Spread
+      readW = 38; powerW = 22; bootW = 40;
+      break;
+    default: // Pro Multiple Hybrid
+      readW = 35; powerW = 35; bootW = 30;
+      break;
+  }
+
+  // 2) Weekly Offensive Style & Gameplan Alignment/Personnel
+  if (gp.offensiveStyle === 'Power Ground') powerW += 24;
+  else if (gp.offensiveStyle === 'Play Action Heavy') bootW += 24;
+  else if (gp.offensiveStyle === 'Air Raid') readW += 16;
+  else if (gp.offensiveStyle === 'Quick West Coast') bootW += 12;
+
+  const isHeavy =
+    gp.personnelPackage.startsWith('12') ||
+    gp.personnelPackage.startsWith('13') ||
+    gp.personnelPackage.startsWith('21') ||
+    gp.personnelPackage.startsWith('22');
+  if (isHeavy) powerW += 18;
+  else if (gp.personnelPackage.startsWith('10')) readW += 16;
+
+  if (gp.formationAlignment === 'Condensed / Heavy Box') powerW += 16;
+  else if (gp.formationAlignment === 'Spread / Empty') readW += 16;
+  else if (gp.formationAlignment === 'Balanced') bootW += 8;
+
+  // 3) QB Physical Profile subtle tilt
+  const wt = qb.weightLbs || 220;
+  const btk = qb.attributes.breakTackle ?? 70;
+  if (wt >= 230 || btk >= 78) powerW += 10;
+  else if (qb.attributes.speed >= 88 && wt < 220) {
+    readW += 8;
+    bootW += 6;
+  }
+
+  // 4) In-game short-yardage / goal-line tilt
+  if (situational) {
+    if ((situational.down !== undefined && situational.down >= 3 && (situational.distance ?? 10) <= 2) ||
+        (situational.yardLine !== undefined && situational.yardLine >= 94)) {
+      powerW += 28;
+    }
+  }
+
+  const total = Math.max(1, readW + powerW + bootW);
+  const readOptionPct = Math.round((readW / total) * 100);
+  const qbPowerPct = Math.round((powerW / total) * 100);
+  const bootlegSweepPct = Math.max(0, 100 - readOptionPct - qbPowerPct);
+
+  let primaryConcept: QbRunStyle = 'Read Option / Zone Read';
+  if (qbPowerPct >= readOptionPct && qbPowerPct >= bootlegSweepPct) primaryConcept = 'QB Power / Counter';
+  else if (bootlegSweepPct >= readOptionPct && bootlegSweepPct >= qbPowerPct) primaryConcept = 'Designed Bootleg / QB Sweep';
+
+  return { readOptionPct, qbPowerPct, bootlegSweepPct, primaryConcept };
+}
+
+export function pickDerivedQbRunStyle(
+  gp: Pick<Gameplan, 'offensivePlaybookId' | 'offensiveStyle' | 'personnelPackage' | 'formationAlignment'>,
+  qb: { weightLbs?: number; attributes: { speed: number; breakTackle?: number } },
+  situational?: { down?: number; distance?: number; yardLine?: number }
+): QbRunStyle {
+  const mix = deriveQbRunConceptMix(gp, qb, situational);
+  const roll = Math.random() * 100;
+  if (roll < mix.readOptionPct) return 'Read Option / Zone Read';
+  if (roll < mix.readOptionPct + mix.qbPowerPct) return 'QB Power / Counter';
+  return 'Designed Bootleg / QB Sweep';
+}
+
+export function getQbScrambleProfile(qb: { attributes: { speed: number; agility: number } }): {
+  label: string;
+  expectedRange: string;
+  pressuredRate: number;
+  cleanLaneRate: number;
+} {
+  const spd = qb.attributes.speed;
+  const agi = qb.attributes.agility;
+  const mobility = spd * 0.72 + agi * 0.28;
+
+  if (spd >= 89 || mobility >= 89) {
+    return {
+      label: 'ELITE SCRAMBLER',
+      expectedRange: '~3–6 unscripted/gm',
+      pressuredRate: Math.min(0.42, 0.28 + (spd - 89) * 0.018),
+      cleanLaneRate: Math.min(0.105, 0.062 + (spd - 89) * 0.006),
+    };
+  }
+  if (spd >= 84 || mobility >= 84) {
+    return {
+      label: 'MOBILE PLAYMAKER',
+      expectedRange: '~2–4 unscripted/gm',
+      pressuredRate: 0.18 + (spd - 84) * 0.02,
+      cleanLaneRate: 0.032 + (spd - 84) * 0.006,
+    };
+  }
+  if (spd >= 78 || mobility >= 78) {
+    return {
+      label: 'ATHLETIC POCKET',
+      expectedRange: '~1–2.5 unscripted/gm',
+      pressuredRate: 0.09 + Math.max(0, spd - 78) * 0.015,
+      cleanLaneRate: 0.012 + Math.max(0, spd - 78) * 0.003,
+    };
+  }
+  if (spd >= 70) {
+    return {
+      label: 'POCKET MOVER',
+      expectedRange: '~0.5–1.5 unscripted/gm',
+      pressuredRate: 0.04 + (spd - 70) * 0.006,
+      cleanLaneRate: 0.003,
+    };
+  }
+  return {
+    label: 'PURE POCKET',
+    expectedRange: '~0–0.5 unscripted/gm',
+    pressuredRate: 0.02,
+    cleanLaneRate: 0,
+  };
 }
 
 export type ScreenTargetGroup =

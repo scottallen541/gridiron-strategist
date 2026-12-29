@@ -2,11 +2,12 @@ import React, { useMemo, useState } from 'react';
 import {
   GadgetRusherUsage,
   Gameplan,
-  QbRunStyle,
   ScoutingReport,
   ScreenTargetGroup,
   SkillPlayerTouchTarget,
   WeeklyInstallPlay,
+  deriveQbRunConceptMix,
+  getQbScrambleProfile,
 } from '../types/gameplan';
 import { Team } from '../types/team';
 import { CoachProfile } from '../types/coach';
@@ -152,18 +153,17 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
         : 0;
   const qbRunCarries =
     gameplan.qbRunPlan !== undefined ? gameplan.qbRunPlan.targetCarries : defaultQbCarries;
-  const qbRunStyle: QbRunStyle =
-    gameplan.qbRunPlan?.style ||
-    (qb.weightLbs >= 230 && (qb.attributes.breakTackle ?? 70) >= 78
-      ? 'QB Power / Counter'
-      : 'Read Option / Zone Read');
+  const derivedQbRunMix = useMemo(
+    () => deriveQbRunConceptMix(gameplan, qb),
+    [gameplan.offensivePlaybookId, gameplan.offensiveStyle, gameplan.personnelPackage, gameplan.formationAlignment, qb]
+  );
+  const qbScrambleProfile = useMemo(() => getQbScrambleProfile(qb), [qb]);
 
-  const updateQbRunPlan = (patch: { targetCarries?: number; style?: QbRunStyle }) => {
+  const updateQbRunCarries = (targetCarries: number) => {
     onUpdateGameplan({
       ...gameplan,
       qbRunPlan: {
-        targetCarries: patch.targetCarries ?? qbRunCarries,
-        style: patch.style ?? qbRunStyle,
+        targetCarries,
       },
     });
   };
@@ -1348,7 +1348,7 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
               />
             </div>
 
-            {/* DESIGNED QB RUN PACKAGE */}
+            {/* DESIGNED QB RUNS + UNSCRIPTED SCRAMBLE TENDENCY */}
             <div className="space-y-2.5 pt-3.5 border-t-2 border-dashed border-[#C8D0C5]">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
@@ -1364,16 +1364,16 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                       : 'bg-[#E7EBE4] text-[#4E565E] border-[#C8D0C5]'
                   }`}
                 >
-                  {qbRunCarries > 0 ? `${qbRunCarries} CAR` : 'POCKET (0)'}
+                  {qbRunCarries > 0 ? `${qbRunCarries} DESIGNED CAR` : '0 DESIGNED'}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between text-[11px] gap-2">
+              <div className="flex items-center justify-between text-[11px] gap-2 flex-wrap">
                 <span className="font-tech text-[#4E565E]">
                   {formatHeight(qb.heightInches)}, {qb.weightLbs} lbs • {qb.attributes.speed} SPD / {qb.attributes.agility} AGI / {qb.attributes.breakTackle} BTK
                 </span>
-                <span className="font-tech text-[10px] font-bold text-[#C81E35] shrink-0">
-                  {qbRunCarries === 0 ? 'SCRAMBLES ONLY' : `${qbRunCarries} DESIGNED CAR`}
+                <span className="font-tech text-[10px] font-bold text-[#1D4ED8] shrink-0">
+                  UNSCRIPTED: {qbScrambleProfile.label} ({qbScrambleProfile.expectedRange})
                 </span>
               </div>
 
@@ -1382,38 +1382,38 @@ export const GameplanView: React.FC<GameplanViewProps> = ({
                 min="0"
                 max="14"
                 value={qbRunCarries}
-                onChange={(e) => updateQbRunPlan({ targetCarries: Number(e.target.value) })}
+                onChange={(e) => updateQbRunCarries(Number(e.target.value))}
                 className="w-full cursor-pointer"
               />
 
-              <div>
-                <label className="font-tech text-[10px] font-bold uppercase text-[#4E565E] block mb-1">
-                  Designed QB Run Concept
-                </label>
-                <select
-                  value={qbRunStyle}
-                  onChange={(e) => updateQbRunPlan({ style: e.target.value as QbRunStyle })}
-                  className={selectClass}
-                >
-                  <option value="Read Option / Zone Read">Read Option / Zone Read (Pistol &amp; Gun)</option>
-                  <option value="QB Power / Counter">QB Power / Counter (Downhill + Mass)</option>
-                  <option value="Designed Bootleg / QB Sweep">Designed Bootleg / QB Sweep (Perimeter)</option>
-                </select>
+              {/* Auto-Derived Run Concept Mix from Playbook + Scheme + Personnel + Alignment */}
+              <div className="bg-[#FAFBF9] border border-[#C8D0C5] rounded-[2px] px-3 py-2 space-y-1">
+                <div className="flex items-center justify-between gap-2 font-tech text-[10px]">
+                  <span className="font-bold uppercase text-[#4E565E]">
+                    Auto Run Mix ({currentOffPb.teamName} · {gameplan.offensiveStyle})
+                  </span>
+                  <span className="font-bold text-[#14171A] uppercase">
+                    Primary: {derivedQbRunMix.primaryConcept.split(' / ')[0]}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 font-tech text-[10px] text-[#4E565E] flex-wrap">
+                  <span>
+                    Read Option <strong className="text-[#14171A]">{derivedQbRunMix.readOptionPct}%</strong>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    QB Power <strong className="text-[#14171A]">{derivedQbRunMix.qbPowerPct}%</strong>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    Bootleg / Sweep <strong className="text-[#14171A]">{derivedQbRunMix.bootlegSweepPct}%</strong>
+                  </span>
+                </div>
               </div>
 
-              {isEasy && (
+              {(isEasy || isMedium) && (
                 <p className="font-tech text-[10px] text-[#4E565E] leading-snug">
-                  {qbRunStyle === 'Read Option / Zone Read' &&
-                    'Synergizes with Pistol Spread Option & RPO playbooks (+edge). Powered by QB SPD/AGI/AWR + OL run block. Countered by QB Contain/Spy.'}
-                  {qbRunStyle === 'QB Power / Counter' &&
-                    'Turns big athletic QBs (230+ lbs, high BTK/STR) into downhill hammer runners — crushes light Nickel/Dime boxes. High volume (>8 CAR) raises fumble risk.'}
-                  {qbRunStyle === 'Designed Bootleg / QB Sweep' &&
-                    'Attacks the edge with QB SPD + AGI vs Base heavy fronts. Strung out by fast Dime/QB Spy units.'}
-                </p>
-              )}
-              {isMedium && (
-                <p className="font-tech text-[10px] text-[#4E565E] leading-snug">
-                  Controls designed QB keeper volume separately from organic pressured scrambles. Heavy volume increases contact &amp; fumble risk.
+                  Run concepts are driven automatically by your playbook, style, personnel, and alignment. Fast QBs also scramble organically when pressured or when coverage opens running lanes — independent of designed carries.
                 </p>
               )}
             </div>

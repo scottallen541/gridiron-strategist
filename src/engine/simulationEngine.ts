@@ -1,6 +1,13 @@
 import { Team } from '../types/team';
 import { Player, formatHeight } from '../types/player';
-import { Gameplan, QbRunStyle, ScreenTargetGroup, SkillPlayerTouchTarget } from '../types/gameplan';
+import {
+  Gameplan,
+  QbRunStyle,
+  ScreenTargetGroup,
+  SkillPlayerTouchTarget,
+  getQbScrambleProfile,
+  pickDerivedQbRunStyle,
+} from '../types/gameplan';
 import {
   BoxScore,
   CoachXpDebrief,
@@ -495,11 +502,6 @@ function runHalfSimulation(
     activeUserGameplan.qbRunPlan !== undefined
       ? activeUserGameplan.qbRunPlan.targetCarries
       : defaultUserQbCarries;
-  const userQbRunStyle: QbRunStyle =
-    activeUserGameplan.qbRunPlan?.style ||
-    (userSkill.qb.weightLbs >= 230 && (userSkill.qb.attributes.breakTackle ?? 70) >= 78
-      ? 'QB Power / Counter'
-      : 'Read Option / Zone Read');
 
   // Screen Plays & Deep Shots targets
   const userScreenTarget = activeUserGameplan.screenPlan?.targetScreens ?? 2;
@@ -938,11 +940,16 @@ function runHalfSimulation(
           scorerRusher = qb;
           involvedPlayers.rusher = qb.name;
 
-          const activeQbStyle: QbRunStyle = isUserDrive
-            ? userQbRunStyle
-            : (qb.weightLbs >= 230 && (qb.attributes.breakTackle ?? 70) >= 78
-                ? 'QB Power / Counter'
-                : 'Read Option / Zone Read');
+          const activeQbStyle: QbRunStyle = pickDerivedQbRunStyle(
+            {
+              offensivePlaybookId: offGp.offensivePlaybookId,
+              offensiveStyle: offGp.offensiveStyle,
+              personnelPackage: snapPersonnel,
+              formationAlignment: offAlignment,
+            },
+            qb,
+            { down, distance, yardLine }
+          );
 
           const ol = getOffensiveLinemen(offenseTeam);
           const avgOlRunBlock = ol.reduce((s, p) => s + (p.attributes.runBlock ?? 76), 0) / Math.max(1, ol.length);
@@ -1367,11 +1374,37 @@ function runHalfSimulation(
         const spyLb = [...defFront.lbs].sort((a, b) => b.attributes.speed - a.attributes.speed)[0] || passPro.topRusher;
         const spyActive = defRules.includes('sub_qb_contain_spy');
         const nascarScrambleRiskBonus = speedRushActive ? 4.5 : 0;
-        const canScramble =
-          !isScreenPlay &&
-          isPressured &&
-          qb.attributes.speed >= 82 &&
-          Math.random() < clamp((qb.attributes.speed - 78) * 0.025 + (schemeInteraction.scrambleBonusForQb + nascarScrambleRiskBonus) * 0.01, 0.04, 0.36);
+        const qbScrambleProf = getQbScrambleProfile(qb);
+        const manOrSoftLaneBoost =
+          defGp.defensivePrimaryCoverage === 'Cover 1 Man' || defGp.defensivePrimaryCoverage === 'Cover 0 All-Out'
+            ? 1.32
+            : defGp.defensivePrimaryCoverage === 'Cover 4 Quarters'
+              ? 1.15
+              : 1.0;
+        const spyScrambleSuppressPressured = spyActive ? 0.65 : 1.0;
+        const spyScrambleSuppressClean = spyActive ? 0.40 : 1.0;
+
+        // 1) Pressured Scramble Escape (all QBs can try to escape; scales smoothly with speed & agility)
+        const pressuredScrambleProb = clamp(
+          (qbScrambleProf.pressuredRate + (schemeInteraction.scrambleBonusForQb + nascarScrambleRiskBonus) * 0.009) *
+            manOrSoftLaneBoost *
+            spyScrambleSuppressPressured,
+          0.015,
+          0.48
+        );
+        const isPressuredScramble = !isScreenPlay && isPressured && Math.random() < pressuredScrambleProb;
+
+        // 2) Clean-Pocket Open-Lane Unscripted Scramble (fast QBs voluntarily tuck & run when coverage opens lanes!)
+        const cleanLaneProb = clamp(
+          (qbScrambleProf.cleanLaneRate + (speedRushActive ? 0.02 : 0)) *
+            manOrSoftLaneBoost *
+            spyScrambleSuppressClean,
+          0,
+          0.14
+        );
+        const isOpenLaneScramble =
+          !isScreenPlay && !isPressured && !isDeepShot && cleanLaneProb > 0 && Math.random() < cleanLaneProb;
+        const canScramble = isPressuredScramble || isOpenLaneScramble;
 
         if (!canScramble && Math.random() < sackChance) {
           isSack = true;
@@ -1399,12 +1432,14 @@ function runHalfSimulation(
           playType = 'Run';
           scorerRusher = qb;
           involvedPlayers.rusher = qb.name;
+          const openLaneEdgeBonus = isOpenLaneScramble ? 2.4 : 0;
           const qbRunScore =
             qb.attributes.speed * 0.45 +
             qb.attributes.agility * 0.35 +
             (qb.attributes.breakTackle ?? 70) * 0.20 +
             schemeInteraction.scrambleBonusForQb +
             nascarScrambleRiskBonus +
+            openLaneEdgeBonus +
             getContactMassEdge(qb.weightLbs || 220, spyLb.weightLbs || 235) * 0.4;
           const spyScore =
             spyLb.attributes.speed * 0.40 +
@@ -1417,7 +1452,12 @@ function runHalfSimulation(
           playMatchupEdgeForUser = isUserDrive ? scrambleEdge : -scrambleEdge;
           if (playMatchupEdgeForUser >= 1.5) state.favorableMatchupSnaps++;
 
-          yardsGained = Math.min(100 - yardLine, Math.max(-2, Math.round(4.5 + scrambleEdge * 0.42 + (Math.random() * 6 - 2))));
+          yardsGained = Math.round(4.4 + Math.tanh(scrambleEdge / 13) * 4.4 + (Math.random() * 6 - 1.8));
+          const scrambleBreakaway = clamp(0.025 + Math.max(0, qb.attributes.speed - 84) * 0.0055 - (spyActive ? 0.025 : 0), 0.005, 0.14);
+          if (yardsGained >= 5 && Math.random() < scrambleBreakaway) {
+            yardsGained += Math.floor(8 + Math.max(0, qb.attributes.speed - 82) * 0.4 + Math.random() * 11);
+          }
+          yardsGained = Math.min(100 - yardLine, Math.max(-2, yardsGained));
           isExplosive = yardsGained >= 20;
 
           const scrambleTackler = yardsGained >= 6 ? selectRunTackler(defenseTeam, activeDefShell, yardsGained, activeDefSubs) : spyLb;
@@ -1425,8 +1465,14 @@ function runHalfSimulation(
           applyStatDelta(playDeltas, scrambleTackler, defenseTeam.id, { tackles: 1 });
           involvedPlayers.tackler = scrambleTackler.name;
 
-          const spyTag = spyActive && scrambleEdge < 0 ? '[QB SPY CONTAIN] ' : '[SCRAMBLE ESCAPE] ';
-          description = `${spyTag}${qb.name} (${qb.attributes.speed} SPD) scrambles against ${spyLb.name} (${spyLb.attributes.speed} SPD) for ${yardsGained} yds (tackled by ${scrambleTackler.name})!`;
+          const spyTag = spyActive && scrambleEdge < 0
+            ? '[QB SPY CONTAIN] '
+            : isOpenLaneScramble
+              ? '[UNSCRIPTED SCRAMBLE] '
+              : '[SCRAMBLE ESCAPE] ';
+          description = isOpenLaneScramble
+            ? `${spyTag}${qb.name} (${qb.attributes.speed} SPD) sees open grass vs ${defGp.defensivePrimaryCoverage}, tucks it and takes off for ${yardsGained} yds (tackled by ${scrambleTackler.name})!`
+            : `${spyTag}${qb.name} (${qb.attributes.speed} SPD) escapes pressure against ${spyLb.name} (${spyLb.attributes.speed} SPD) for ${yardsGained} yds (tackled by ${scrambleTackler.name})!`;
         } else if (isScreenPlay) {
           // DESIGNED SCREEN PLAY (By Position Group: WR / RB / TE / Mixed)
           const pickedScreen = selectScreenReceiver(
@@ -2332,8 +2378,8 @@ export function simulateSecondHalf(
       ? `⚠️ Scheme Conflicts Hurt Execution: ${userCoherence.diagnostics.filter(d => d.severity === 'conflict').map(d => d.title).join(' | ')}`
       : `Clean Scheme Coherence: Zero conflicting alignments or blitz/coverage breakdowns.`,
     `Touch Distribution: ${userSkill.rb1.name} logged ${state.userRb1Carries} carries (target: ${rb1TargetCarries}) & ${rb1Recs}/${rb1RecTargets} catches; ${userSkill.wr1.name} drew ${state.userWr1Targets} targets.${
-      state.userQbDesignedCarries > 0 || qbRunTarget > 0
-        ? ` QB ${userSkill.qb.name} logged ${qbRushAtt} total rushes (${state.userQbDesignedCarries} designed vs target ${qbRunTarget}) for ${qbRushYds} rush yds.`
+      state.userQbDesignedCarries > 0 || qbRunTarget > 0 || qbRushAtt > 0
+        ? ` QB ${userSkill.qb.name} logged ${qbRushAtt} total rushes (${state.userQbDesignedCarries} designed vs target ${qbRunTarget}, ${Math.max(0, qbRushAtt - state.userQbDesignedCarries)} unscripted scrambles) for ${qbRushYds} rush yds.`
         : ''
     }${
       gadgetPlayer && gadgetTargetCarries > 0
