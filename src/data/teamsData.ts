@@ -1,6 +1,7 @@
 import { Team } from '../types/team';
 import { Player, Position, PlayerAttributes } from '../types/player';
 import { deriveDevTrait, calculateXpToNextUpgrade } from '../engine/progressionEngine';
+import { buildDefaultDepthChart } from '../engine/depthChartEngine';
 import {
   MADDEN_27_ROSTERS,
   MADDEN_27_FREE_AGENTS,
@@ -10,6 +11,34 @@ import {
 } from './madden27Rosters';
 
 export { MADDEN_ROSTER_VERSION };
+
+/** Real NFL Fullbacks separated cleanly from halfbacks (RB) */
+export const NFL_FULLBACK_NAMES = new Set<string>([
+  'kyle juszczyk',
+  'patrick ricard',
+  'reggie gilliam',
+  'connor heyward',
+  'robbie ouzts',
+  'hunter luepke',
+  'alec ingold',
+  'jack westover',
+  'max bredeson',
+  'adam prentice',
+  'andrew beck',
+  'british brooks',
+  'ben vansumeren',
+  'michael burton',
+  'dj herman',
+  'brady russell',
+  'riley nowakowski',
+  'c.j. ham',
+  'keith smith',
+  'khari blasingame',
+  'jakob johnson',
+  'carson steele',
+  'zander horvath',
+  'giovanni ricci',
+]);
 
 function hashSeed(input: string): number {
   let h = 2166136261;
@@ -144,10 +173,13 @@ export function createPlayer(
 
 function hydrateMaddenRecord(rec: MaddenPlayerRecord): Player {
   const seed = hashSeed(`${rec.id}_${rec.name}`);
+  const resolvedPosition: Position = NFL_FULLBACK_NAMES.has(rec.name.toLowerCase())
+    ? 'FB'
+    : rec.position;
   return {
     id: rec.id,
     name: rec.name,
-    position: rec.position,
+    position: resolvedPosition,
     age: rec.age,
     heightInches: rec.heightInches,
     weightLbs: rec.weightLbs,
@@ -201,7 +233,24 @@ function hydrateMaddenRecord(rec: MaddenPlayerRecord): Player {
  */
 export function buildMadden27Roster(teamId: string): Player[] {
   const records = MADDEN_27_ROSTERS[teamId] || [];
-  return records.map(hydrateMaddenRecord);
+  const hydrated = records.map(hydrateMaddenRecord);
+  // Normalize depthChartOrder per position so separating FB from RB leaves RB1/RB2/FB1 cleanly numbered
+  const byPos = new Map<Position, Player[]>();
+  for (const p of hydrated) {
+    const arr = byPos.get(p.position) || [];
+    arr.push(p);
+    byPos.set(p.position, arr);
+  }
+  const orderById = new Map<string, number>();
+  for (const arr of byPos.values()) {
+    arr
+      .sort((a, b) => a.depthChartOrder - b.depthChartOrder || b.overall - a.overall)
+      .forEach((p, idx) => orderById.set(p.id, idx + 1));
+  }
+  return hydrated.map(p => ({
+    ...p,
+    depthChartOrder: orderById.get(p.id) ?? p.depthChartOrder,
+  }));
 }
 
 /**
@@ -824,6 +873,7 @@ export const INITIAL_TEAMS: Team[] = RAW_TEAMS.map((team) => {
     offensiveRating: summary ? summary.offense : team.offensiveRating,
     defensiveRating: summary ? summary.defense : team.defensiveRating,
     roster,
+    depthChart: buildDefaultDepthChart(roster),
     capInfo: summary
       ? {
           salaryCap: summary.salaryCap,

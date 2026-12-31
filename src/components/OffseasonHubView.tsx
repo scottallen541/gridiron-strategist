@@ -504,7 +504,7 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
 
           {/* Position Filter Bar */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {['ALL', 'TE', 'WR', 'RB', 'QB', 'OL', 'DEF'].map(pos => (
+            {['ALL', 'TE', 'WR', 'RB', 'FB', 'QB', 'OL', 'DEF'].map(pos => (
               <button
                 key={pos}
                 onClick={() => setFaPositionFilter(pos)}

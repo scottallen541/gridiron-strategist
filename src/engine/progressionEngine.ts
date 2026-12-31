@@ -100,6 +100,32 @@ export const POSITION_UPGRADE_ARCHETYPES: Record<Position, UpgradeArchetypeBucke
       secondaryAttrs: ['agility', 'passBlock'],
     },
   ],
+  FB: [
+    {
+      id: 'fb_blocking',
+      name: 'Lead Blocker',
+      tagline: 'Iso hole-clearing, blitz pickup & heavy-box trench power',
+      schemeSynergy: '21 & 22 Personnel / Power Gap / Smashmouth',
+      primaryAttrs: ['runBlock', 'passBlock', 'strength'],
+      secondaryAttrs: ['awareness', 'breakTackle'],
+    },
+    {
+      id: 'fb_utility',
+      name: 'Utility / H-Back',
+      tagline: 'Motion chess piece, flat routes, leak concepts & YAC',
+      schemeSynergy: 'West Coast / Shanahan Zone / Play-Action',
+      primaryAttrs: ['catching', 'routeRunning', 'awareness'],
+      secondaryAttrs: ['speed', 'runBlock'],
+    },
+    {
+      id: 'fb_power',
+      name: 'Short-Yardage Battering Ram',
+      tagline: 'Goal-line dives, 3rd-&-1 conversions & downhill contact',
+      schemeSynergy: 'Goal Line / Heavy Run / Clock Control',
+      primaryAttrs: ['breakTackle', 'carrying', 'strength'],
+      secondaryAttrs: ['runBlock', 'agility'],
+    },
+  ],
   WR: [
     {
       id: 'wr_route_runner',
@@ -431,6 +457,7 @@ export interface PositionAgeCurve {
 
 export const POSITION_AGE_CURVES: Record<Position, PositionAgeCurve> = {
   RB:   { peakEndAge: 26, physicalDeclineAge: 28, steepDeclineAge: 30, strengthDeclineAge: 30 },
+  FB:   { peakEndAge: 29, physicalDeclineAge: 31, steepDeclineAge: 33, strengthDeclineAge: 34 },
   WR:   { peakEndAge: 28, physicalDeclineAge: 30, steepDeclineAge: 32, strengthDeclineAge: 33 },
   CB:   { peakEndAge: 28, physicalDeclineAge: 30, steepDeclineAge: 32, strengthDeclineAge: 33 },
   FS:   { peakEndAge: 29, physicalDeclineAge: 30, steepDeclineAge: 33, strengthDeclineAge: 33 },
@@ -566,6 +593,9 @@ export function computeRawOverallFromAttributes(position: Position, a: PlayerAtt
       break;
     case 'RB':
       weighted = val('breakTackle') * 0.24 + val('carrying') * 0.18 + val('speed') * 0.2 + val('agility') * 0.18 + val('catching') * 0.1 + val('awareness') * 0.1;
+      break;
+    case 'FB':
+      weighted = val('runBlock') * 0.30 + val('strength') * 0.20 + val('passBlock') * 0.15 + val('breakTackle') * 0.12 + val('catching') * 0.10 + val('carrying') * 0.07 + val('awareness') * 0.06;
       break;
     case 'WR':
       weighted = val('routeRunning') * 0.28 + val('catching') * 0.28 + val('speed') * 0.2 + val('agility') * 0.14 + val('awareness') * 0.1;
@@ -892,11 +922,11 @@ function formatWeeklyStatSummary(pos: Position, s?: PlayerStats, teamCtx?: {
     if (s.rushYards > 10 || s.rushTDs > 0) parts.push(`${s.rushYards} rush yds${s.rushTDs ? `, ${s.rushTDs} TD` : ''}`);
     return parts.join(' · ');
   }
-  if (pos === 'RB') {
+  if (pos === 'RB' || pos === 'FB') {
     const parts: string[] = [];
     if (s.rushAttempts > 0) parts.push(`${s.rushAttempts} car, ${s.rushYards} yds${s.rushTDs ? `, ${s.rushTDs} TD` : ''}`);
     if (s.receptions > 0) parts.push(`${s.receptions} rec, ${s.recYards} yds${s.recTDs ? `, ${s.recTDs} TD` : ''}`);
-    return parts.join(' · ') || 'Rotational backfield snaps';
+    return parts.join(' · ') || (pos === 'FB' ? 'Lead-blocking & backfield snaps' : 'Rotational backfield snaps');
   }
   if (pos === 'WR' || pos === 'TE') {
     const parts: string[] = [];
@@ -1220,6 +1250,8 @@ function computeSeasonProductionScore(p: Player): number {
       return Math.min(100, Math.round((s.passYards / 46) + s.passTDs * 2.1 + (s.rushYards / 28) - s.interceptionsThrown * 1.8));
     case 'RB':
       return Math.min(100, Math.round(((s.rushYards + s.recYards) / 14) + (s.rushTDs + s.recTDs) * 2.8));
+    case 'FB':
+      return Math.min(100, Math.round(s.gamesPlayed * 3.0 + ((s.rushYards + s.recYards) / 8) + (s.rushTDs + s.recTDs) * 5));
     case 'WR':
       return Math.min(100, Math.round((s.recYards / 12.5) + s.recTDs * 3.0 + (s.receptions * 0.25)));
     case 'TE':
@@ -1248,6 +1280,7 @@ function computeSeasonProductionScore(p: Player): number {
 const POSITION_TECHNICAL_ATTRS: Record<Position, (keyof PlayerAttributes)[]> = {
   QB: ['throwAccuracy', 'awareness'],
   RB: ['breakTackle', 'carrying', 'catching', 'routeRunning', 'awareness'],
+  FB: ['runBlock', 'passBlock', 'catching', 'breakTackle', 'awareness'],
   WR: ['routeRunning', 'catching', 'awareness'],
   TE: ['catching', 'routeRunning', 'runBlock', 'passBlock', 'awareness'],
   OT: ['passBlock', 'runBlock', 'awareness'],

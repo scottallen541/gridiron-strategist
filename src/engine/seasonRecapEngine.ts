@@ -763,6 +763,7 @@ export function advanceMultipleWeeks(params: {
 function mapPosGroup(pos: Position): ProBowlSelection['posGroup'] {
   if (pos === 'OT' || pos === 'OG' || pos === 'C') return 'OL';
   if (pos === 'FS' || pos === 'SS') return 'S';
+  if (pos === 'FB') return 'RB';
   if (pos === 'P') return 'K';
   return pos as ProBowlSelection['posGroup'];
 }
@@ -785,6 +786,16 @@ function scorePlayerForProBowl(p: Player, teamWinPct: number): { score: number; 
       return {
         score,
         statLine: `${s.rushYards.toLocaleString()} RUSH · ${s.recYards} REC · ${tds} TD`,
+      };
+    }
+    case 'FB': {
+      const scrim = s.rushYards + s.recYards;
+      const tds = s.rushTDs + s.recTDs;
+      const blockGrade = ((p.attributes.runBlock ?? 65) + (p.attributes.passBlock ?? 62)) / 2;
+      const score = blockGrade * 1.1 + scrim * 0.12 + tds * 9 + s.gamesPlayed * 1.1 + winBonus * 0.5;
+      return {
+        score,
+        statLine: `RBK ${p.attributes.runBlock ?? 65} · ${s.rushYards} RUSH · ${s.recYards} REC${tds > 0 ? ` · ${tds} TD` : ''}`,
       };
     }
     case 'WR': {
@@ -869,6 +880,10 @@ const SIGNATURE_DEV_ATTRS: Record<Position, { attr: keyof PlayerAttributes; labe
   RB: [
     { attr: 'breakTackle', label: 'Break Tackle' },
     { attr: 'carrying', label: 'Carrying' },
+  ],
+  FB: [
+    { attr: 'runBlock', label: 'Run Block' },
+    { attr: 'passBlock', label: 'Pass Block' },
   ],
   WR: [
     { attr: 'routeRunning', label: 'Route Running' },
@@ -1452,7 +1467,7 @@ export function applySeasonDevelopmentMoment(
     const top = [...arr].sort((a, b) => b.overall - a.overall).slice(0, n);
     return top.length ? Math.round(top.reduce((s, x) => s + x.overall, 0) / top.length) : 78;
   };
-  const offPos = new Set<Position>(['QB', 'RB', 'WR', 'TE', 'OT', 'OG', 'C']);
+  const offPos = new Set<Position>(['QB', 'RB', 'FB', 'WR', 'TE', 'OT', 'OG', 'C']);
   const defPos = new Set<Position>(['EDGE', 'DT', 'LB', 'CB', 'FS', 'SS']);
   const offRating = avgTop(updatedRoster.filter(p => offPos.has(p.position)), 11);
   const defRating = avgTop(updatedRoster.filter(p => defPos.has(p.position)), 11);

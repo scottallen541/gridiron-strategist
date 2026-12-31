@@ -33,6 +33,8 @@ export function getPositionKeyAttributes(pos: Position): (keyof PlayerAttributes
       return ['throwPower', 'throwAccuracy', 'awareness', 'speed', 'agility', 'breakTackle', 'carrying'];
     case 'RB':
       return ['speed', 'agility', 'breakTackle', 'carrying', 'catching', 'routeRunning', 'strength', 'passBlock'];
+    case 'FB':
+      return ['runBlock', 'passBlock', 'strength', 'breakTackle', 'carrying', 'catching', 'awareness', 'speed'];
     case 'WR':
       return ['speed', 'agility', 'catching', 'routeRunning', 'breakTackle', 'awareness', 'strength'];
     case 'TE':

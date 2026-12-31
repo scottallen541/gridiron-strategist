@@ -1,4 +1,4 @@
-import { Player } from './player';
+import { Player, Position } from './player';
 
 export type Conference = 'AFC' | 'NFC';
 export type Division = 'East' | 'North' | 'South' | 'West';
@@ -65,4 +65,6 @@ export interface Team {
   };
   coachingStaff?: TeamCoachingStaff;
   strategyPlan?: SeasonStrategyPlan;
+  /** Custom per-position depth chart (ordered player IDs). Any player on the roster can occupy any slot. */
+  depthChart?: Partial<Record<Position, string[]>>;
 }

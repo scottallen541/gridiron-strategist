@@ -1,5 +1,5 @@
 export type Position = 
-  | 'QB' | 'RB' | 'WR' | 'TE' | 'OT' | 'OG' | 'C'
+  | 'QB' | 'RB' | 'FB' | 'WR' | 'TE' | 'OT' | 'OG' | 'C'
   | 'EDGE' | 'DT' | 'LB' | 'CB' | 'FS' | 'SS' | 'K' | 'P';
 
 export interface PlayerAttributes {

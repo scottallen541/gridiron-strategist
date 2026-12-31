@@ -19,6 +19,16 @@ import {
   getPlayerCareerPhase,
   getRecommendedArchetypeId,
 } from '../engine/progressionEngine';
+import {
+  DEPTH_CHART_SLOT_COUNTS,
+  assignPlayerToDepthSlot,
+  buildDefaultDepthChart,
+  changePlayerPosition,
+  computePositionFitRating,
+  ensureTeamDepthChart,
+  getRankedCandidatesForPosition,
+  moveDepthChartSlot,
+} from '../engine/depthChartEngine';
 import { TeamLogo, TeamWatermark } from './TeamLogo';
 import {
   Sparkles,
@@ -36,6 +46,7 @@ import {
   UserPlus,
   Search,
   RefreshCw,
+  ArrowLeftRight,
 } from 'lucide-react';
 
 interface RosterViewProps {
@@ -45,6 +56,7 @@ interface RosterViewProps {
   coach?: CoachProfile;
   currentWeek?: number;
   onUpdateRoster: (updatedRoster: Player[]) => void;
+  onUpdateTeam?: (updatedTeam: Team) => void;
   onUpdateCap: (salaryChange: number) => void;
   onSignFreeAgent?: (player: Player) => void;
   onReleaseToFreeAgents?: (player: Player) => void;
@@ -76,13 +88,13 @@ const DEV_TRAIT_STYLES: Record<DevTrait, { short: string; label: string; badge: 
 };
 
 const ALL_POSITIONS: Position[] = [
-  'QB', 'RB', 'WR', 'TE', 'OT', 'OG', 'C',
+  'QB', 'RB', 'FB', 'WR', 'TE', 'OT', 'OG', 'C',
   'EDGE', 'DT', 'LB', 'CB', 'FS', 'SS',
   'K', 'P',
 ];
 
 const DEPTH_GROUPS: { title: string; accent: string; positions: Position[] }[] = [
-  { title: 'OFFENSE DEPTH CHART', accent: 'text-[#1D4ED8]', positions: ['QB', 'RB', 'WR', 'TE', 'OT', 'OG', 'C'] },
+  { title: 'OFFENSE DEPTH CHART', accent: 'text-[#1D4ED8]', positions: ['QB', 'RB', 'FB', 'WR', 'TE', 'OT', 'OG', 'C'] },
   { title: 'DEFENSE DEPTH CHART', accent: 'text-[#C81E35]', positions: ['EDGE', 'DT', 'LB', 'CB', 'FS', 'SS'] },
   { title: 'SPECIAL TEAMS', accent: 'text-[#B45309]', positions: ['K', 'P'] },
 ];
@@ -112,6 +124,7 @@ function getStarterSlotLabel(pos: Position, idx: number): string {
   if (pos === 'LB' && idx < 3) return idx === 0 ? 'MLB1 (MIKE)' : `LB${idx + 1}`;
   if (pos === 'RB' && idx === 0) return 'RB1 (LEAD)';
   if (pos === 'RB' && idx === 1) return 'RB2 (CHANGE)';
+  if (pos === 'FB' && idx === 0) return 'FB1 (LEAD)';
   if (pos === 'TE' && idx < 2) return `TE${idx + 1}`;
   if (idx === 0) return `${pos}1 (STARTER)`;
   return `${pos}${idx + 1}`;
@@ -124,6 +137,8 @@ function getKeyGranularSnippet(p: Player): string {
       return `THP ${a.throwPower ?? 75} · THA ${a.throwAccuracy ?? 75} · SPD ${a.speed}`;
     case 'RB':
       return `SPD ${a.speed} · BTK ${a.breakTackle ?? 74} · AGI ${a.agility}`;
+    case 'FB':
+      return `RBK ${a.runBlock ?? 65} · PBK ${a.passBlock ?? 62} · STR ${a.strength}`;
     case 'WR':
       return `SPD ${a.speed} · RTE ${a.routeRunning ?? 74} · CTH ${a.catching ?? 74}`;
     case 'TE':
@@ -155,6 +170,8 @@ function getRelevantAttributes(pos: Position): (keyof PlayerAttributes)[] {
       return [...base, 'throwPower', 'throwAccuracy', 'breakTackle', 'carrying'];
     case 'RB':
       return [...base, 'carrying', 'breakTackle', 'catching', 'routeRunning', 'passBlock'];
+    case 'FB':
+      return [...base, 'runBlock', 'passBlock', 'breakTackle', 'carrying', 'catching', 'routeRunning'];
     case 'WR':
       return [...base, 'routeRunning', 'catching', 'breakTackle', 'carrying'];
     case 'TE':
@@ -184,7 +201,7 @@ function formatSeasonStats(p: Player): string {
   if (p.position === 'QB') {
     return `${s.passYards} PYD · ${s.passTDs} TD · ${s.interceptionsThrown} INT`;
   }
-  if (p.position === 'RB') {
+  if (p.position === 'RB' || p.position === 'FB') {
     return `${s.rushYards} RYD (${s.rushTDs} TD) · ${s.receptions} REC`;
   }
   if (p.position === 'WR' || p.position === 'TE') {
@@ -223,6 +240,7 @@ export const RosterView: React.FC<RosterViewProps> = ({
   coach,
   currentWeek = 1,
   onUpdateRoster,
+  onUpdateTeam,
   onUpdateCap,
   onSignFreeAgent,
   onReleaseToFreeAgents,
@@ -247,6 +265,37 @@ export const RosterView: React.FC<RosterViewProps> = ({
     [team.roster]
   );
 
+  const hydratedTeam = useMemo<Team>(
+    () => ({ ...team, roster: hydratedRoster }),
+    [team, hydratedRoster]
+  );
+
+  const resolvedDepthChart = useMemo(
+    () => ensureTeamDepthChart(hydratedTeam),
+    [hydratedTeam]
+  );
+
+  const rosterById = useMemo(
+    () => new Map(hydratedRoster.map(p => [p.id, p])),
+    [hydratedRoster]
+  );
+
+  const rankedCandidatesByPos = useMemo(() => {
+    const map = {} as Record<Position, ReturnType<typeof getRankedCandidatesForPosition>>;
+    for (const pos of ALL_POSITIONS) {
+      map[pos] = getRankedCandidatesForPosition(hydratedRoster, pos);
+    }
+    return map;
+  }, [hydratedRoster]);
+
+  const commitTeamUpdate = (nextTeam: Team) => {
+    if (onUpdateTeam) {
+      onUpdateTeam(nextTeam);
+    } else {
+      onUpdateRoster(nextTeam.roster);
+    }
+  };
+
   const hydratedFreeAgents = useMemo(
     () => freeAgents.map(ensurePlayerProgression),
     [freeAgents]
@@ -267,7 +316,7 @@ export const RosterView: React.FC<RosterViewProps> = ({
     [hydratedRoster, selectedPlayerId]
   );
 
-  const offensePositions: Position[] = ['QB', 'RB', 'WR', 'TE', 'OT', 'OG', 'C'];
+  const offensePositions: Position[] = ['QB', 'RB', 'FB', 'WR', 'TE', 'OT', 'OG', 'C'];
   const defensePositions: Position[] = ['EDGE', 'DT', 'LB', 'CB', 'FS', 'SS'];
   const stPositions: Position[] = ['K', 'P'];
 
@@ -307,43 +356,57 @@ export const RosterView: React.FC<RosterViewProps> = ({
       });
   }, [hydratedFreeAgents, faPosFilter, faSearch, faSort]);
 
-  const handleMoveDepth = (player: Player, direction: 'up' | 'down') => {
-    const samePos = hydratedRoster
-      .filter(p => p.position === player.position)
-      .sort((a, b) => a.depthChartOrder - b.depthChartOrder || b.overall - a.overall);
-    const idx = samePos.findIndex(p => p.id === player.id);
-    if (idx === -1) return;
-    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (swapIdx < 0 || swapIdx >= samePos.length) return;
-
-    const reordered = [...samePos];
-    [reordered[idx], reordered[swapIdx]] = [reordered[swapIdx], reordered[idx]];
-    const orderMap = new Map<string, number>();
-    reordered.forEach((p, i) => orderMap.set(p.id, i + 1));
-
-    const updated = hydratedRoster.map(p =>
-      p.position === player.position
-        ? { ...p, depthChartOrder: orderMap.get(p.id) ?? p.depthChartOrder }
-        : p
-    );
-    onUpdateRoster(updated);
+  const handleAssignDepthSlot = (pos: Position, slotIndex: number, playerId: string) => {
+    if (!playerId) return;
+    const picked = rosterById.get(playerId);
+    if (!picked) return;
+    const nextTeam = assignPlayerToDepthSlot(hydratedTeam, pos, slotIndex, playerId);
+    commitTeamUpdate(nextTeam);
+    const outOfPosNote = picked.position !== pos ? ` (out-of-position from ${picked.position})` : '';
     setStatusNotice(
-      `Depth Chart Updated: ${player.name} is now ${getStarterSlotLabel(player.position, swapIdx)} (#${swapIdx + 1} ${player.position}).`
+      `Depth Chart Updated: ${picked.name}${outOfPosNote} assigned to ${getStarterSlotLabel(pos, slotIndex)}.`
+    );
+  };
+
+  const handleMoveDepthSlot = (pos: Position, slotIndex: number, direction: 'up' | 'down') => {
+    const ids = resolvedDepthChart[pos] || [];
+    const movedPlayer = rosterById.get(ids[slotIndex]);
+    const swapIdx = direction === 'up' ? slotIndex - 1 : slotIndex + 1;
+    if (!movedPlayer || swapIdx < 0 || swapIdx >= ids.length) return;
+    const nextTeam = moveDepthChartSlot(hydratedTeam, pos, slotIndex, direction);
+    commitTeamUpdate(nextTeam);
+    setStatusNotice(
+      `Depth Chart Updated: ${movedPlayer.name} moved to ${getStarterSlotLabel(pos, swapIdx)}.`
     );
   };
 
   const handleAutoSortDepthChart = () => {
-    let updated = [...hydratedRoster];
+    let updatedRoster = [...hydratedRoster];
     for (const pos of ALL_POSITIONS) {
-      const sorted = updated
+      const sorted = updatedRoster
         .filter(p => p.position === pos)
         .sort((a, b) => b.overall - a.overall);
       const map = new Map<string, number>();
       sorted.forEach((p, idx) => map.set(p.id, idx + 1));
-      updated = updated.map(p => (p.position === pos ? { ...p, depthChartOrder: map.get(p.id) ?? p.depthChartOrder } : p));
+      updatedRoster = updatedRoster.map(p => (p.position === pos ? { ...p, depthChartOrder: map.get(p.id) ?? p.depthChartOrder } : p));
     }
-    onUpdateRoster(updated);
-    setStatusNotice('Depth Chart auto-sorted by highest Overall rating at every position.');
+    const nextChart = buildDefaultDepthChart(updatedRoster);
+    commitTeamUpdate({
+      ...hydratedTeam,
+      roster: updatedRoster,
+      depthChart: nextChart,
+    });
+    setStatusNotice('Depth Chart auto-sorted by best rating at every position (backup TE/RB fills FB if no natural FB is rostered).');
+  };
+
+  const handleChangePlayerPosition = (player: Player, newPosition: Position) => {
+    if (player.position === newPosition) return;
+    const oldPosition = player.position;
+    const nextTeam = changePlayerPosition(hydratedTeam, player.id, newPosition);
+    commitTeamUpdate(nextTeam);
+    setStatusNotice(
+      `Position Changed: ${player.name} moved from ${oldPosition} → ${newPosition} (all individual skill ratings & OVR unchanged).`
+    );
   };
 
   const handleCutPlayer = (player: Player) => {
@@ -855,13 +918,13 @@ export const RosterView: React.FC<RosterViewProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SUB-TAB 2: EDITABLE DEPTH CHART (REORDER ANY SLOT #1-#6)              */}
+      {/* SUB-TAB 2: EDITABLE DEPTH CHART (ANY PLAYER IN ANY SLOT)              */}
       {/* ===================================================================== */}
       {subTab === 'depthChart' && (
         <div className="space-y-6">
           <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] px-4 py-3 text-xs text-[#4E565E] flex flex-wrap items-center justify-between gap-2">
             <span>
-              <strong className="text-[#14171A] font-heading uppercase">Direct Simulation Control:</strong> Use <strong className="text-[#14171A]">▲ / ▼</strong> to reorder any depth slot — your #1–#4 WRs, #1–#2 RBs, #1–#2 TEs, starting 5 OL, pass-rush rotation, LBs, and CB1/CB2/Slot CB directly feed both Gameplan targets and Game Day snaps.
+              <strong className="text-[#14171A] font-heading uppercase">Open Depth Chart Control:</strong> Assign <strong className="text-[#14171A]">any player on your roster</strong> to any depth chart slot via the dropdown (sorted highest-rated fit first) or click <strong className="text-[#14171A]">▲ / ▼</strong> to reorder. Teams without a natural <strong className="text-[#14171A]">FB</strong> automatically slot their highest-rated backup <strong className="text-[#14171A]">TE</strong> or <strong className="text-[#14171A]">RB</strong> at FB1.
             </span>
           </div>
 
@@ -873,91 +936,135 @@ export const RosterView: React.FC<RosterViewProps> = ({
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {group.positions.map(pos => {
-                  const posPlayers = hydratedRoster
-                    .filter(p => p.position === pos)
-                    .sort((a, b) => a.depthChartOrder - b.depthChartOrder || b.overall - a.overall);
+                  const slotIds = resolvedDepthChart[pos] || [];
+                  const slotPlayers = slotIds
+                    .map(id => rosterById.get(id))
+                    .filter((p): p is Player => Boolean(p));
+                  const naturalCount = hydratedRoster.filter(p => p.position === pos).length;
+                  const candidates = rankedCandidatesByPos[pos] || [];
+                  const visibleSlotCount = Math.max(DEPTH_CHART_SLOT_COUNTS[pos], slotPlayers.length);
 
                   return (
                     <div
                       key={pos}
                       className="bg-[#FAFBF9] border-[1.5px] border-[#1C2127] rounded-[2px] overflow-hidden shadow-[2px_2px_0_rgba(20,23,26,0.06)]"
                     >
-                      <div className="bg-[#E7EBE4] border-b border-[#1C2127] px-3.5 py-2 flex items-center justify-between">
-                        <span className="font-heading text-xs font-bold uppercase tracking-wider text-[#14171A]">
-                          {pos} DEPTH ({posPlayers.length})
-                        </span>
-                        <span className="font-tech text-[9px] uppercase text-[#4E565E]">
-                          CLICK ▲▼ TO REORDER
-                        </span>
+                      <div className="bg-[#E7EBE4] border-b border-[#1C2127] px-3.5 py-2 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-heading text-xs font-bold uppercase tracking-wider text-[#14171A]">
+                            {pos} DEPTH
+                          </span>
+                          <span className="font-tech text-[9px] text-[#4E565E]">
+                            ({naturalCount} NAT)
+                          </span>
+                        </div>
+                        {pos === 'FB' && naturalCount === 0 ? (
+                          <span className="font-tech text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-[2px] bg-[#B45309]/12 text-[#B45309] border border-[#B45309]/40">
+                            BACKUP TE/RB FILL
+                          </span>
+                        ) : (
+                          <span className="font-tech text-[9px] uppercase text-[#4E565E]">
+                            ANY PLAYER · HIGHEST FIRST
+                          </span>
+                        )}
                       </div>
 
                       <div className="divide-y divide-[#C8D0C5]">
-                        {posPlayers.length === 0 && (
-                          <div className="p-3 text-[11px] text-[#C81E35] font-medium">
-                            No {pos} on roster — sign one in Free Agents!
-                          </div>
-                        )}
-                        {posPlayers.map((p, idx) => {
+                        {Array.from({ length: visibleSlotCount }, (_, idx) => {
+                          const p = slotPlayers[idx] || null;
                           const isKeyStarter =
                             idx === 0 ||
                             ((pos === 'WR' || pos === 'OT' || pos === 'OG' || pos === 'EDGE' || pos === 'DT' || pos === 'LB' || pos === 'CB') && idx === 1) ||
                             ((pos === 'WR' || pos === 'CB') && idx === 2);
+                          const isOutOfPos = p ? p.position !== pos : false;
+                          const slotRating = p
+                            ? computePositionFitRating(pos, p.attributes, p.position, p.overall)
+                            : 0;
 
                           return (
                             <div
-                              key={p.id}
-                              className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                              key={`${pos}_slot_${idx}`}
+                              className={`px-3 py-2 space-y-1.5 ${
                                 isKeyStarter ? 'bg-[#FAFBF9]' : 'bg-[#F2F4F0]/60'
                               }`}
                             >
-                              <div
-                                className="min-w-0 flex-1 cursor-pointer"
-                                onClick={() => {
-                                  setSelectedPlayerId(p.id);
-                                  setLastUpgradeBanner(null);
-                                }}
-                              >
-                                <div className="flex items-center gap-1.5">
-                                  <span className={`font-tech text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] shrink-0 ${
-                                    isKeyStarter
-                                      ? 'bg-[#14171A] text-[#FAFBF9]'
-                                      : 'bg-[#E7EBE4] text-[#4E565E]'
-                                  }`}>
+                              <div className="flex items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span
+                                    className={`font-tech text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] shrink-0 ${
+                                      isKeyStarter
+                                        ? 'bg-[#14171A] text-[#FAFBF9]'
+                                        : 'bg-[#E7EBE4] text-[#4E565E]'
+                                    }`}
+                                  >
                                     {getStarterSlotLabel(pos, idx)}
                                   </span>
-                                  <span className="font-bold text-xs text-[#14171A] truncate hover:text-[#1D4ED8]">
-                                    {p.name}
-                                  </span>
+                                  {p && isOutOfPos && (
+                                    <span className="font-tech text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] bg-[#1D4ED8]/10 text-[#1D4ED8] border border-[#1D4ED8]/35 shrink-0">
+                                      {pos === 'FB' && (p.position === 'TE' || p.position === 'RB')
+                                        ? `BACKUP ${p.position}`
+                                        : `FROM ${p.position}`}
+                                    </span>
+                                  )}
+                                  {p && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedPlayerId(p.id);
+                                        setLastUpgradeBanner(null);
+                                      }}
+                                      className="font-tech text-[10px] font-bold text-[#1D4ED8] hover:underline truncate cursor-pointer"
+                                      title="Inspect player ratings or change position"
+                                    >
+                                      {slotRating} FIT
+                                    </button>
+                                  )}
                                 </div>
-                                <div className="font-tech text-[10px] text-[#4E565E] mt-0.5 flex items-center gap-2">
-                                  <span className="font-bold text-[#14171A]">OVR {p.overall}</span>
-                                  <span>·</span>
-                                  <span>{getKeyGranularSnippet(p)}</span>
+
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0 || !p}
+                                    onClick={() => handleMoveDepthSlot(pos, idx, 'up')}
+                                    className="p-0.5 rounded-[2px] border border-[#C8D0C5] bg-[#FAFBF9] hover:bg-[#14171A] hover:text-[#FAFBF9] disabled:opacity-30 disabled:cursor-not-allowed text-[#14171A] transition-colors cursor-pointer"
+                                    title="Move Up Depth Chart"
+                                    aria-label={`Move ${pos} slot ${idx + 1} up`}
+                                  >
+                                    <ChevronUp className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx >= slotPlayers.length - 1 || !p}
+                                    onClick={() => handleMoveDepthSlot(pos, idx, 'down')}
+                                    className="p-0.5 rounded-[2px] border border-[#C8D0C5] bg-[#FAFBF9] hover:bg-[#14171A] hover:text-[#FAFBF9] disabled:opacity-30 disabled:cursor-not-allowed text-[#14171A] transition-colors cursor-pointer"
+                                    title="Move Down Depth Chart"
+                                    aria-label={`Move ${pos} slot ${idx + 1} down`}
+                                  >
+                                    <ChevronDown className="w-3.5 h-3.5" />
+                                  </button>
                                 </div>
                               </div>
 
-                              <div className="flex flex-col gap-0.5 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={idx === 0}
-                                  onClick={() => handleMoveDepth(p, 'up')}
-                                  className="p-0.5 rounded-[2px] border border-[#C8D0C5] bg-[#FAFBF9] hover:bg-[#14171A] hover:text-[#FAFBF9] disabled:opacity-30 disabled:cursor-not-allowed text-[#14171A] transition-colors cursor-pointer"
-                                  title="Move Up Depth Chart"
-                                  aria-label={`Move ${p.name} up`}
-                                >
-                                  <ChevronUp className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={idx === posPlayers.length - 1}
-                                  onClick={() => handleMoveDepth(p, 'down')}
-                                  className="p-0.5 rounded-[2px] border border-[#C8D0C5] bg-[#FAFBF9] hover:bg-[#14171A] hover:text-[#FAFBF9] disabled:opacity-30 disabled:cursor-not-allowed text-[#14171A] transition-colors cursor-pointer"
-                                  title="Move Down Depth Chart"
-                                  aria-label={`Move ${p.name} down`}
-                                >
-                                  <ChevronDown className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
+                              {/* Open Roster Dropdown (Highest Ranked First for this Position) */}
+                              <select
+                                value={p?.id || ''}
+                                onChange={e => handleAssignDepthSlot(pos, idx, e.target.value)}
+                                className="w-full bg-[#FAFBF9] border border-[#1C2127]/45 hover:border-[#1C2127] focus:border-[#1D4ED8] focus:outline-none rounded-[2px] px-2 py-1 text-[11px] font-tech font-bold text-[#14171A] cursor-pointer"
+                              >
+                                {!p && <option value="">— Select Any Roster Player —</option>}
+                                {candidates.map(c => (
+                                  <option key={c.player.id} value={c.player.id}>
+                                    {c.slotRating} · {c.player.name} ({c.player.position} · {c.player.overall} OVR)
+                                  </option>
+                                ))}
+                              </select>
+
+                              {p && (
+                                <div className="font-tech text-[10px] text-[#4E565E] flex items-center justify-between gap-2">
+                                  <span className="truncate">{getKeyGranularSnippet(p)}</span>
+                                  <span className="shrink-0 font-bold text-[#14171A]">OVR {p.overall}</span>
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -1198,6 +1305,43 @@ export const RosterView: React.FC<RosterViewProps> = ({
               </div>
 
               <div className="p-5 space-y-5">
+                {/* Position Change Bar (All Ratings Stay Identical) */}
+                <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <ArrowLeftRight className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                    <div>
+                      <div className="font-heading text-xs font-bold uppercase text-[#14171A]">
+                        Change Player Position
+                      </div>
+                      <div className="font-tech text-[10px] text-[#4E565E]">
+                        Reclassify {selectedPlayer.name} to any NFL position — all skill ratings &amp; overall stay 100% unchanged.
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-tech text-[10px] font-bold uppercase text-[#4E565E]">POSITION:</span>
+                    <select
+                      value={selectedPlayer.position}
+                      onChange={e => handleChangePlayerPosition(selectedPlayer, e.target.value as Position)}
+                      className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] px-3 py-1.5 font-tech text-xs font-bold text-[#14171A] focus:outline-none focus:border-[#1D4ED8] cursor-pointer"
+                    >
+                      {ALL_POSITIONS.map(posOpt => {
+                        const fitRtg = computePositionFitRating(
+                          posOpt,
+                          selectedPlayer.attributes,
+                          selectedPlayer.position,
+                          selectedPlayer.overall
+                        );
+                        return (
+                          <option key={posOpt} value={posOpt}>
+                            {posOpt} ({fitRtg} Fit){posOpt === selectedPlayer.position ? ' — Current' : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                </div>
+
                 {/* XP Bar & Upgrade Points Status */}
                 <div className="bg-[#F2F4F0] border border-[#1C2127] rounded-[2px] p-4 flex flex-wrap items-center justify-between gap-4">
                   <div className="flex-1 min-w-[220px] space-y-1.5">

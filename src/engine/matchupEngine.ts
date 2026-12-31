@@ -8,6 +8,7 @@ import {
   evaluateSchemeCoherence,
   generateOpponentGameplan,
 } from './schemeMatrix';
+import { getDepthChartPlayers } from './depthChartEngine';
 
 export type DefensiveShell = 'Base (4-3/3-4)' | 'Nickel (5 DB)' | 'Dime (6 DB)';
 export type ReceiverRole = 'WR1' | 'WR2' | 'WR3' | 'WR4' | 'TE1' | 'TE2' | 'TE3' | 'RB';
@@ -110,9 +111,9 @@ export function getNaturalDefensiveShell(
 }
 
 export function getOffensiveLinemen(team: Team): Player[] {
-  const ots = team.roster.filter(p => p.position === 'OT').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const ogs = team.roster.filter(p => p.position === 'OG').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const cs = team.roster.filter(p => p.position === 'C').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const ots = getDepthChartPlayers(team, 'OT');
+  const ogs = getDepthChartPlayers(team, 'OG');
+  const cs = getDepthChartPlayers(team, 'C');
   const starters = [...ots.slice(0, 2), ...ogs.slice(0, 2), ...cs.slice(0, 1)];
   if (starters.length >= 5) return starters.slice(0, 5);
   const ol = team.roster
@@ -122,11 +123,11 @@ export function getOffensiveLinemen(team: Team): Player[] {
 }
 
 export function getFrontSeven(team: Team): { dLine: Player[]; lbs: Player[] } {
-  const edges = team.roster.filter(p => p.position === 'EDGE').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const dts = team.roster.filter(p => p.position === 'DT').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const edges = getDepthChartPlayers(team, 'EDGE');
+  const dts = getDepthChartPlayers(team, 'DT');
   // Active 4-man rotation front first (EDGE1, EDGE2, DT1, DT2), then depth
   const dLine = [...edges.slice(0, 2), ...dts.slice(0, 2), ...edges.slice(2), ...dts.slice(2)];
-  const lbs = team.roster.filter(p => p.position === 'LB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const lbs = getDepthChartPlayers(team, 'LB');
   return {
     dLine: dLine.length > 0 ? dLine : team.roster.slice(0, 3),
     lbs: lbs.length > 0 ? lbs : team.roster.slice(0, 2),
@@ -134,9 +135,9 @@ export function getFrontSeven(team: Team): { dLine: Player[]; lbs: Player[] } {
 }
 
 export function getSecondary(team: Team): { cb1: Player; cb2: Player; slotDb: Player; fs: Player; ss: Player } {
-  const cbs = team.roster.filter(p => p.position === 'CB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const fss = team.roster.filter(p => p.position === 'FS').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const sss = team.roster.filter(p => p.position === 'SS').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const cbs = getDepthChartPlayers(team, 'CB');
+  const fss = getDepthChartPlayers(team, 'FS');
+  const sss = getDepthChartPlayers(team, 'SS');
   const fs = fss[0] || cbs[1] || cbs[0] || team.roster[0];
   const ss = sss[0] || fss[1] || fs;
   const cb1 = cbs[0] || fs;
@@ -150,9 +151,9 @@ export function getRotatedFrontSeven(
   useDlSubs: boolean = false,
   useLbSubs: boolean = false
 ): { dLine: Player[]; lbs: Player[] } {
-  const edges = team.roster.filter(p => p.position === 'EDGE').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const dts = team.roster.filter(p => p.position === 'DT').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const lbsAll = team.roster.filter(p => p.position === 'LB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const edges = getDepthChartPlayers(team, 'EDGE');
+  const dts = getDepthChartPlayers(team, 'DT');
+  const lbsAll = getDepthChartPlayers(team, 'LB');
 
   let dLine: Player[];
   if (useDlSubs && (edges.length >= 3 || dts.length >= 3)) {
@@ -197,9 +198,9 @@ export function getRotatedSecondary(
   team: Team,
   useDbSubs: boolean = false
 ): { cb1: Player; cb2: Player; slotDb: Player; fs: Player; ss: Player } {
-  const cbs = team.roster.filter(p => p.position === 'CB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const fss = team.roster.filter(p => p.position === 'FS').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const sss = team.roster.filter(p => p.position === 'SS').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
+  const cbs = getDepthChartPlayers(team, 'CB');
+  const fss = getDepthChartPlayers(team, 'FS');
+  const sss = getDepthChartPlayers(team, 'SS');
 
   if (useDbSubs) {
     const cb1 = cbs[2] || cbs[0] || fss[0] || team.roster[0];
@@ -455,16 +456,18 @@ function makeEmergencyBlockingTe(teamId: string): Player {
 }
 
 export function getSkillPlayers(team: Team) {
-  const qbs = team.roster.filter(p => p.position === 'QB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const rbs = team.roster.filter(p => p.position === 'RB').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const wrs = team.roster.filter(p => p.position === 'WR').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const tes = team.roster.filter(p => p.position === 'TE').sort((a, b) => a.depthChartOrder - b.depthChartOrder);
-  const ks = team.roster.filter(p => p.position === 'K');
+  const qbs = getDepthChartPlayers(team, 'QB');
+  const rbs = getDepthChartPlayers(team, 'RB');
+  const fbs = getDepthChartPlayers(team, 'FB');
+  const wrs = getDepthChartPlayers(team, 'WR');
+  const tes = getDepthChartPlayers(team, 'TE');
+  const ks = getDepthChartPlayers(team, 'K');
 
   return {
     qb: qbs[0] || team.roster[0],
     rb1: rbs[0] || team.roster[1] || team.roster[0],
     rb2: rbs[1] || rbs[0] || team.roster[1] || team.roster[0],
+    fb1: fbs[0] || tes[1] || rbs[1] || tes[0] || rbs[0] || team.roster[0],
     wr1: wrs[0] || team.roster[2] || team.roster[0],
     wr2: wrs[1] || wrs[0] || team.roster[2] || team.roster[0],
     wr3: wrs[2] || wrs[1] || wrs[0] || team.roster[2] || team.roster[0],
@@ -659,6 +662,13 @@ export function evaluateRunMatchup(
     const teRbk = skill.te1.attributes.runBlock ?? 68;
     const teStr = skill.te1.attributes.strength;
     blockersScore += clamp(((teRbk * 0.7 + teStr * 0.3) - 72) * 0.22 + 2.0, -1.0, 5.0);
+
+    // True 2-back sets (21 / 22 Personnel) bring FB1 on the field as lead blocker!
+    if ((options.personnel.startsWith('21 ') || options.personnel.startsWith('22 ')) && skill.fb1) {
+      const fbRbk = skill.fb1.attributes.runBlock ?? 60;
+      const fbStr = skill.fb1.attributes.strength ?? 72;
+      blockersScore += clamp(((fbRbk * 0.65 + fbStr * 0.35) - 66) * 0.20 + 1.4, -0.8, 4.2);
+    }
   }
   if (options.heavyBoxPowerActive && options.alignment !== 'Spread / Empty' && (isHeavyPersonnel(options.personnel) || options.alignment === 'Condensed / Heavy Box')) {
     blockersScore += 2.6;

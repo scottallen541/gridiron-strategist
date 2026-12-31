@@ -8,7 +8,8 @@ import { Player } from './types/player';
 import { LeagueNewsItem } from './types/league';
 import { TeamCoachingStaff } from './types/staff';
 import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS, DEFAULT_SUB_STRATEGY_RULES, getMaxActiveSubRules } from './data/maddenPlaybooks';
-import { INITIAL_TEAMS, buildMadden27FreeAgents } from './data/teamsData';
+import { INITIAL_TEAMS, NFL_FULLBACK_NAMES, buildMadden27FreeAgents } from './data/teamsData';
+import { buildDefaultDepthChart } from './engine/depthChartEngine';
 import {
   applyProspectRatingEdits,
   buildInitialDraftClasses,
@@ -931,7 +932,23 @@ export const App: React.FC = () => {
       isHydratingRef.current = true;
       const snap = record.state;
 
-      setAllTeams(snap.allTeams);
+      const hasAnyFb = snap.allTeams.some(t => t.roster.some(p => p.position === 'FB'));
+      const hydratedTeams = snap.allTeams.map(t => {
+        const nextRoster = hasAnyFb
+          ? t.roster
+          : t.roster.map(p =>
+              p.position === 'RB' && NFL_FULLBACK_NAMES.has(p.name.toLowerCase())
+                ? { ...p, position: 'FB' as const }
+                : p
+            );
+        return {
+          ...t,
+          roster: nextRoster,
+          depthChart: t.depthChart || buildDefaultDepthChart(nextRoster),
+        };
+      });
+
+      setAllTeams(hydratedTeams);
       setUserTeamId(snap.userTeamId);
       setCurrentWeek(snap.currentWeek);
       setSeasonYear(snap.seasonYear);
@@ -1346,6 +1363,11 @@ export const App: React.FC = () => {
             onUpdateRoster={(updatedRoster) => {
               setAllTeams(prev =>
                 prev.map(t => (t.id === userTeam.id ? { ...t, roster: updatedRoster } : t))
+              );
+            }}
+            onUpdateTeam={(updatedTeam) => {
+              setAllTeams(prev =>
+                prev.map(t => (t.id === updatedTeam.id ? updatedTeam : t))
               );
             }}
             onUpdateCap={(salaryChange) => {

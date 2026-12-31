@@ -45,11 +45,11 @@ type PositionFilter = 'ALL' | 'OFF' | 'DEF' | Position;
 type SortOption = 'overall' | 'value' | 'age' | 'salary';
 type AssetTab = 'players' | 'picks';
 
-const OFFENSE_POS: Position[] = ['QB', 'RB', 'WR', 'TE', 'OT', 'OG', 'C'];
+const OFFENSE_POS: Position[] = ['QB', 'RB', 'FB', 'WR', 'TE', 'OT', 'OG', 'C'];
 const DEFENSE_POS: Position[] = ['EDGE', 'DT', 'LB', 'CB', 'FS', 'SS'];
 
 const POSITION_FILTER_PILLS: PositionFilter[] = [
-  'ALL', 'OFF', 'DEF', 'QB', 'RB', 'WR', 'TE', 'OT', 'OG', 'C', 'EDGE', 'DT', 'LB', 'CB', 'FS', 'SS', 'K', 'P',
+  'ALL', 'OFF', 'DEF', 'QB', 'RB', 'FB', 'WR', 'TE', 'OT', 'OG', 'C', 'EDGE', 'DT', 'LB', 'CB', 'FS', 'SS', 'K', 'P',
 ];
 
 function filterAndSortRoster(
