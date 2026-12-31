@@ -3,6 +3,7 @@ import { Team, formatRecord } from '../types/team';
 import { CoachProfile } from '../types/coach';
 import { Gameplan, ScoutingReport } from '../types/gameplan';
 import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
+import { BatchSimSummary, MultiWeekSimMode, SeasonPhase } from '../engine/seasonRecapEngine';
 import { TeamLogo, TeamWatermark } from './TeamLogo';
 import { PlayDiagramSvg } from './PlayDiagramSvg';
 import {
@@ -13,15 +14,24 @@ import {
   ArrowRight,
   Calendar,
   Lock,
+  FastForward,
+  Trophy,
+  Flag,
+  X,
 } from 'lucide-react';
 
 interface DashboardViewProps {
   userTeam: Team;
   opponentTeam: Team;
   currentWeek: number;
+  seasonYear?: number;
+  seasonPhase?: SeasonPhase;
   coach: CoachProfile;
   gameplan: Gameplan;
   scoutingReport: ScoutingReport;
+  lastBatchSimSummary?: BatchSimSummary | null;
+  onDismissBatchSummary?: () => void;
+  onSimulateMultiWeek?: (mode: MultiWeekSimMode) => void;
   onNavigate: (tab: any) => void;
 }
 
@@ -29,9 +39,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   userTeam,
   opponentTeam,
   currentWeek,
+  seasonYear = 2026,
+  seasonPhase = 'regular',
   coach,
   gameplan,
   scoutingReport,
+  lastBatchSimSummary,
+  onDismissBatchSummary,
+  onSimulateMultiWeek,
   onNavigate,
 }) => {
   const isReady = gameplan.gameplanReadinessScore >= 75;
@@ -39,9 +54,98 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const defPb = MADDEN_DEFENSIVE_PLAYBOOKS.find(p => p.id === gameplan.defensivePlaybookId) || MADDEN_DEFENSIVE_PLAYBOOKS[0];
   const offFocus = gameplan.weeklyOffensiveFocus || offPb.signaturePlays[0];
   const defFocus = gameplan.weeklyDefensiveFocus || defPb.signaturePlays[0];
+  const advance4Target = Math.min(18, currentWeek + 4);
+  const advance4Label = currentWeek + 4 > 18 ? 'Finish Reg. Season' : `WK ${currentWeek} → WK ${advance4Target}`;
 
   return (
     <div className="space-y-6 pb-12">
+
+      {/* Multi-Week Simulation Summary Banner */}
+      {lastBatchSimSummary && lastBatchSimSummary.games.length > 0 && (
+        <div className="draft-panel border-l-4 border-l-[#1D4ED8] overflow-hidden">
+          <div className="draft-band px-4 py-2 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-tech text-[11px] font-bold uppercase text-[#14171A]">
+              <FastForward className="w-3.5 h-3.5 text-[#1D4ED8]" />
+              <span>
+                SIMULATION LOG // WEEKS {lastBatchSimSummary.fromWeek}–{lastBatchSimSummary.toWeek} ({lastBatchSimSummary.wins}-{lastBatchSimSummary.losses}
+                {lastBatchSimSummary.ties > 0 ? `-${lastBatchSimSummary.ties}` : ''} · +{lastBatchSimSummary.totalCoachXp} COACH XP
+                {lastBatchSimSummary.coachLevelsGained > 0 ? ` · +${lastBatchSimSummary.coachLevelsGained} LVL!` : ''})
+              </span>
+            </div>
+            {onDismissBatchSummary && (
+              <button
+                type="button"
+                onClick={onDismissBatchSummary}
+                className="text-[#4E565E] hover:text-[#14171A] p-0.5 cursor-pointer"
+                title="Dismiss sim summary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <div className="p-3.5 flex flex-wrap gap-2">
+            {lastBatchSimSummary.games.map(g => (
+              <div
+                key={g.week}
+                className={`px-2.5 py-1.5 rounded-[2px] border font-tech text-[11px] flex items-center gap-2 ${
+                  g.outcome === 'W'
+                    ? 'bg-[#15803D]/10 border-[#15803D]/45 text-[#14171A]'
+                    : g.outcome === 'T'
+                      ? 'bg-[#B45309]/10 border-[#B45309]/45 text-[#14171A]'
+                      : 'bg-[#C81E35]/8 border-[#C81E35]/40 text-[#14171A]'
+                }`}
+              >
+                <span className="font-bold text-[#4E565E]">W{g.week}</span>
+                <span
+                  className={`font-bold ${
+                    g.outcome === 'W'
+                      ? 'text-[#15803D]'
+                      : g.outcome === 'T'
+                        ? 'text-[#B45309]'
+                        : 'text-[#C81E35]'
+                  }`}
+                >
+                  {g.outcome}
+                </span>
+                <span>vs {g.opponentAbbr}</span>
+                <span className="font-bold">
+                  {g.userScore}–{g.oppScore}
+                  {g.wentToOt ? ' (OT)' : ''}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Postseason / Season Recap Status Banner */}
+      {(seasonPhase === 'playoffs' || seasonPhase === 'season_recap') && (
+        <div className="draft-panel border-[1.5px] border-[#B45309] bg-[#B45309]/8 p-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Trophy className="w-6 h-6 text-[#B45309] shrink-0" />
+            <div>
+              <div className="font-heading text-sm font-bold uppercase text-[#14171A]">
+                {seasonPhase === 'playoffs'
+                  ? `${seasonYear} NFL PLAYOFFS ARE UNDERWAY!`
+                  : `${seasonYear} SEASON END RECAP & DEVELOPMENT MOMENT READY!`}
+              </div>
+              <p className="text-xs text-[#4E565E]">
+                {seasonPhase === 'playoffs'
+                  ? 'Regular season is complete. Open the Playoff Bracket to simulate postseason rounds and crown the Super Bowl Champion.'
+                  : 'Review Awards, Pro Bowl selections, League Stat Leaders, and claim your Season-Stat Extra Development boosts before Off-Season starts.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('recap')}
+            className="bg-[#14171A] hover:bg-[#B45309] text-[#FAFBF9] font-display text-base font-bold tracking-wider px-5 py-2.5 rounded-[2px] flex items-center gap-2 cursor-pointer"
+          >
+            <span>{seasonPhase === 'playoffs' ? 'OPEN PLAYOFF BRACKET' : 'OPEN SEASON END RECAP'}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Hero Matchup Dossier */}
       <div className="draft-panel reg-corners relative overflow-hidden">
@@ -151,23 +255,98 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => onNavigate('offseason')}
+                onClick={() => onNavigate(seasonPhase === 'playoffs' || seasonPhase === 'season_recap' ? 'recap' : 'offseason')}
                 className="bg-[#FAFBF9] hover:bg-[#E7EBE4] text-[#14171A] font-heading text-xs font-bold uppercase tracking-wider px-4 py-2.5 rounded-[2px] border border-[#1C2127]/60 transition-colors flex items-center gap-2 cursor-pointer"
               >
                 <Calendar className="w-4 h-4 text-[#4E565E]" />
-                <span>Off-Season Hub</span>
+                <span>
+                  {seasonPhase === 'playoffs'
+                    ? 'Playoff Bracket'
+                    : seasonPhase === 'season_recap'
+                      ? 'Season End Recap'
+                      : 'Off-Season Hub'}
+                </span>
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('gameday')}
-              className="bg-[#14171A] hover:bg-[#C81E35] text-[#FAFBF9] font-display text-base font-bold tracking-wider px-6 py-2.5 rounded-[2px] transition-colors shadow-[3px_3px_0_rgba(200,30,53,0.45)] flex items-center gap-2 cursor-pointer"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              <span>ENTER GAME DAY SIM</span>
-            </button>
+            {seasonPhase === 'regular' ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('gameday')}
+                className="bg-[#14171A] hover:bg-[#C81E35] text-[#FAFBF9] font-display text-base font-bold tracking-wider px-6 py-2.5 rounded-[2px] transition-colors shadow-[3px_3px_0_rgba(200,30,53,0.45)] flex items-center gap-2 cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>ENTER GAME DAY SIM</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate(seasonPhase === 'offseason' ? 'offseason' : 'recap')}
+                className="bg-[#14171A] hover:bg-[#B45309] text-[#FAFBF9] font-display text-base font-bold tracking-wider px-6 py-2.5 rounded-[2px] transition-colors shadow-[3px_3px_0_rgba(180,83,9,0.45)] flex items-center gap-2 cursor-pointer"
+              >
+                <Trophy className="w-4 h-4" />
+                <span>
+                  {seasonPhase === 'playoffs'
+                    ? 'OPEN PLAYOFF BRACKET'
+                    : seasonPhase === 'season_recap'
+                      ? 'VIEW SEASON END RECAP'
+                      : 'CONTINUE OFF-SEASON'}
+                </span>
+              </button>
+            )}
           </div>
+
+          {/* Multi-Week Season Simulation Strip */}
+          {seasonPhase === 'regular' && onSimulateMultiWeek && (
+            <div className="pt-3 border-t border-dashed border-[#C8D0C5] flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-1.5 font-tech text-[10px] font-bold uppercase tracking-wider text-[#4E565E]">
+                <FastForward className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                <span>MULTI-WEEK SIM ADVANCE (USES ACTIVE GAMEPLAN):</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onSimulateMultiWeek('advance_4')}
+                  className="bg-[#F2F4F0] hover:bg-[#14171A] hover:text-[#FAFBF9] text-[#14171A] font-tech text-[11px] font-bold uppercase px-3 py-1.5 rounded-[2px] border border-[#1C2127] transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FastForward className="w-3 h-3 text-[#1D4ED8]" />
+                  <span>Advance 4 Weeks</span>
+                  <span className="opacity-70 text-[10px]">({advance4Label})</span>
+                </button>
+
+                {currentWeek < 9 && (
+                  <button
+                    type="button"
+                    onClick={() => onSimulateMultiWeek('midseason')}
+                    className="bg-[#F2F4F0] hover:bg-[#1D4ED8] hover:text-[#FAFBF9] text-[#14171A] font-tech text-[11px] font-bold uppercase px-3 py-1.5 rounded-[2px] border border-[#1D4ED8] transition-colors flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Flag className="w-3 h-3" />
+                    <span>Jump to Midseason</span>
+                    <span className="opacity-75 text-[10px]">(WK 9)</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onSimulateMultiWeek('playoffs')}
+                  className="bg-[#F2F4F0] hover:bg-[#B45309] hover:text-[#FAFBF9] text-[#14171A] font-tech text-[11px] font-bold uppercase px-3 py-1.5 rounded-[2px] border border-[#B45309] transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trophy className="w-3 h-3" />
+                  <span>Jump to Playoffs</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onSimulateMultiWeek('season_end')}
+                  className="bg-[#F2F4F0] hover:bg-[#C81E35] hover:text-[#FAFBF9] text-[#14171A] font-tech text-[11px] font-bold uppercase px-3 py-1.5 rounded-[2px] border border-[#C81E35] transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Calendar className="w-3 h-3" />
+                  <span>Jump to Season End</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 

@@ -6,6 +6,12 @@ import { ScheduledGame } from '../types/game';
 import { Player } from '../types/player';
 import { LeagueNewsItem } from '../types/league';
 import { SimResult, HalftimeState } from './simulationEngine';
+import {
+  BatchSimSummary,
+  PlayoffBracket,
+  SeasonPhase,
+  SeasonRecapData,
+} from './seasonRecapEngine';
 import { NavTab } from '../components/Navigation';
 import { MADDEN_OFFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
 
@@ -42,6 +48,10 @@ export interface CareerSnapshot {
   userTeamId: string;
   currentWeek: number;
   seasonYear: number;
+  seasonPhase?: SeasonPhase;
+  playoffBracket?: PlayoffBracket | null;
+  seasonRecap?: SeasonRecapData | null;
+  lastBatchSimSummary?: BatchSimSummary | null;
   activeTab: NavTab;
   scoutingPoints: number;
   coach: CoachProfile;

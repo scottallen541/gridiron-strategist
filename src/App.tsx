@@ -60,6 +60,20 @@ import { CoachTreeView } from './components/CoachTreeView';
 import { CareerOnboardingView, InitialSchemeChoice } from './components/CareerOnboardingView';
 import { HomeScreenView } from './components/HomeScreenView';
 import { OffseasonHubView } from './components/OffseasonHubView';
+import { SeasonRecapView } from './components/SeasonRecapView';
+import {
+  BatchSimSummary,
+  MultiWeekSimMode,
+  PlayoffBracket,
+  SeasonPhase,
+  SeasonRecapData,
+  advanceMultipleWeeks,
+  applySeasonDevelopmentMoment,
+  buildPlayoffBracket,
+  generateSeasonRecap,
+  simulateFullPlayoffs,
+  simulatePlayoffRound,
+} from './engine/seasonRecapEngine';
 import { YardLineRail } from './components/PlayDiagramSvg';
 import { DEFAULT_SUB_ROTATION, PersonnelPackage, TempoStrategy } from './types/strategy';
 import confetti from 'canvas-confetti';
@@ -156,6 +170,10 @@ export const App: React.FC = () => {
   const [leagueNews, setLeagueNews] = useState<LeagueNewsItem[]>(() =>
     generateInitialLeagueNews(INITIAL_TEAMS, 2026)
   );
+  const [seasonPhase, setSeasonPhase] = useState<SeasonPhase>('regular');
+  const [playoffBracket, setPlayoffBracket] = useState<PlayoffBracket | null>(null);
+  const [seasonRecap, setSeasonRecap] = useState<SeasonRecapData | null>(null);
+  const [lastBatchSimSummary, setLastBatchSimSummary] = useState<BatchSimSummary | null>(null);
   const currentWeekKey = `${seasonYear}_W${currentWeek}`;
 
   const pushLeagueNews = useCallback((items: LeagueNewsItem[]) => {
@@ -242,9 +260,8 @@ export const App: React.FC = () => {
     }
   };
 
-  // Advance week handler
+  // Advance week handler (transitions into NFL Playoffs cleanly after Week 18!)
   const handleAdvanceWeek = () => {
-    // Simulate rest of the league for this week (including real player stats, awards & AI transactions!)
     const currentMatchupId = currentMatchup?.id;
     const { updatedGames, updatedTeams, updatedFreeAgents, weeklyNews } = simulateLeagueWeek(
       currentWeek,
@@ -260,11 +277,20 @@ export const App: React.FC = () => {
     setAllTeams(updatedTeams);
     setFreeAgents(updatedFreeAgents);
     pushLeagueNews(weeklyNews);
+    setScoutingPoints(prev => prev + (coach.skills['lead_t1'] ? 55 : 40));
+
+    // Regular season complete after Week 18 -> launch 14-team NFL Playoff Bracket!
+    if (currentWeek >= 18) {
+      const bracket = buildPlayoffBracket(updatedTeams, seasonYear, userTeam.id);
+      setPlayoffBracket(bracket);
+      setSeasonRecap(null);
+      setSeasonPhase('playoffs');
+      setActiveTab('recap');
+      return;
+    }
 
     const nextWeek = currentWeek + 1;
     setCurrentWeek(nextWeek);
-    // Eye for Talent (lead_t1) grants +15 extra weekly draft scouting points (55 vs 40 base)
-    setScoutingPoints(prev => prev + (coach.skills['lead_t1'] ? 55 : 40));
 
     const nextWeekMatch = updatedGames.find(
       g => g.week === nextWeek && (g.homeTeamId === userTeam.id || g.awayTeamId === userTeam.id)
@@ -287,6 +313,135 @@ export const App: React.FC = () => {
     }));
 
     setActiveTab('dashboard');
+  };
+
+  // Multi-Week Advance (4 Weeks, Midseason, Playoffs, Season End)
+  const handleSimulateMultiWeek = (mode: MultiWeekSimMode) => {
+    if (seasonPhase !== 'regular') return;
+    if (mode === 'midseason' && currentWeek >= 9) return;
+
+    const result = advanceMultipleWeeks({
+      mode,
+      currentWeek,
+      seasonYear,
+      allTeams,
+      userTeamId: userTeam.id,
+      schedule,
+      coach,
+      gameplan,
+      freeAgents,
+      completedWeekResults,
+    });
+
+    setAllTeams(result.updatedTeams);
+    setSchedule(result.updatedSchedule);
+    setCoach(result.updatedCoach);
+    setFreeAgents(result.updatedFreeAgents);
+    setGameplan({
+      ...result.updatedGameplan,
+      maxInstallSlots: getMaxInstallSlots(result.updatedCoach.skills),
+    });
+    setCurrentWeek(result.newWeek);
+    setScoutingPoints(prev => prev + result.scoutingPointsEarned);
+    pushLeagueNews(result.newLeagueNews);
+    setLastBatchSimSummary(result.batchSummary);
+    setSeasonPhase(result.nextPhase);
+    setPlayoffBracket(result.playoffBracket);
+    setSeasonRecap(result.seasonRecap);
+
+    if (result.nextPhase === 'playoffs' || result.nextPhase === 'season_recap') {
+      if (result.seasonRecap?.championTeamId === userTeam.id) {
+        confetti({ particleCount: 160, spread: 90 });
+      }
+      setActiveTab('recap');
+    } else {
+      setActiveTab('dashboard');
+    }
+  };
+
+  // Simulate one round of the NFL Playoff Bracket
+  const handleSimPlayoffRound = () => {
+    if (!playoffBracket) return;
+    const { updatedBracket, updatedCoach, roundNews } = simulatePlayoffRound(
+      playoffBracket,
+      allTeams,
+      userTeam.id,
+      coach,
+      gameplan
+    );
+    setPlayoffBracket(updatedBracket);
+    setCoach(updatedCoach);
+    pushLeagueNews(roundNews);
+
+    if (updatedBracket.currentRound === 'Complete') {
+      const recap = generateSeasonRecap(allTeams, userTeam.id, seasonYear, updatedBracket, updatedCoach);
+      setSeasonRecap(recap);
+      setSeasonPhase('season_recap');
+      if (recap.championTeamId === userTeam.id) {
+        confetti({ particleCount: 180, spread: 95 });
+      }
+    }
+  };
+
+  // Simulate all remaining playoff rounds straight to the Season End Recap screen
+  const handleSimAllPlayoffs = () => {
+    if (!playoffBracket) return;
+    const { updatedBracket, updatedCoach, allPlayoffNews } = simulateFullPlayoffs(
+      playoffBracket,
+      allTeams,
+      userTeam.id,
+      coach,
+      gameplan
+    );
+    setPlayoffBracket(updatedBracket);
+    setCoach(updatedCoach);
+    pushLeagueNews(allPlayoffNews);
+
+    const recap = generateSeasonRecap(allTeams, userTeam.id, seasonYear, updatedBracket, updatedCoach);
+    setSeasonRecap(recap);
+    setSeasonPhase('season_recap');
+    if (recap.championTeamId === userTeam.id) {
+      confetti({ particleCount: 180, spread: 95 });
+    }
+  };
+
+  // Claim End-of-Season Extra Development Moment boosts (idempotent)
+  const handleClaimSeasonDevelopment = () => {
+    if (!seasonRecap || seasonRecap.developmentClaimed) return;
+    const { updatedUserTeam, updatedCoach, updatedRecap } = applySeasonDevelopmentMoment(
+      userTeam,
+      coach,
+      seasonRecap
+    );
+    setAllTeams(prev => prev.map(t => (t.id === updatedUserTeam.id ? updatedUserTeam : t)));
+    setCoach(updatedCoach);
+    setSeasonRecap(updatedRecap);
+    confetti({ particleCount: 110, spread: 75 });
+  };
+
+  // Proceed from Season End Recap -> Off-Season Hub (auto-claiming any unclaimed season dev boosts!)
+  const handleProceedToOffseason = () => {
+    if (seasonRecap && !seasonRecap.developmentClaimed) {
+      const { updatedUserTeam, updatedCoach, updatedRecap } = applySeasonDevelopmentMoment(
+        userTeam,
+        coach,
+        seasonRecap
+      );
+      setAllTeams(prev => prev.map(t => (t.id === updatedUserTeam.id ? updatedUserTeam : t)));
+      setCoach(updatedCoach);
+      setSeasonRecap(updatedRecap);
+    }
+    setSeasonPhase('offseason');
+    setActiveTab('offseason');
+  };
+
+  // Tab navigation guard: show Season End Recap before Off-Season activity starts
+  const handleSelectTab = (tab: NavTab) => {
+    if (tab === 'offseason' && (seasonPhase === 'playoffs' || seasonPhase === 'season_recap')) {
+      setActiveTab('recap');
+      return;
+    }
+    setActiveTab(tab);
   };
 
   // Trade execution
@@ -553,6 +708,12 @@ export const App: React.FC = () => {
     setSchedule(newSchedule);
     setCurrentWeek(1);
     setSeasonYear(nextSeason);
+    setSeasonPhase('regular');
+    setPlayoffBracket(null);
+    setSeasonRecap(null);
+    setLastBatchSimSummary(null);
+    setCompletedWeekResults({});
+    setWeekHalftimeStates({});
     pushLeagueNews(generateInitialLeagueNews(updatedAllTeams, nextSeason));
 
     // Advance cleanly to next season's draft class (2028, 2029, 2030, 2031 — or generate 2032+ uniquely)
@@ -639,6 +800,10 @@ export const App: React.FC = () => {
     userTeamId,
     currentWeek,
     seasonYear,
+    seasonPhase,
+    playoffBracket,
+    seasonRecap,
+    lastBatchSimSummary,
     activeTab,
     scoutingPoints,
     coach,
@@ -656,6 +821,10 @@ export const App: React.FC = () => {
     userTeamId,
     currentWeek,
     seasonYear,
+    seasonPhase,
+    playoffBracket,
+    seasonRecap,
+    lastBatchSimSummary,
     activeTab,
     scoutingPoints,
     coach,
@@ -766,6 +935,10 @@ export const App: React.FC = () => {
       setUserTeamId(snap.userTeamId);
       setCurrentWeek(snap.currentWeek);
       setSeasonYear(snap.seasonYear);
+      setSeasonPhase(snap.seasonPhase || 'regular');
+      setPlayoffBracket(snap.playoffBracket ?? null);
+      setSeasonRecap(snap.seasonRecap ?? null);
+      setLastBatchSimSummary(snap.lastBatchSimSummary ?? null);
       setActiveTab(snap.activeTab || 'dashboard');
       setScoutingPoints(snap.scoutingPoints ?? 60);
       setCoach(snap.coach);
@@ -956,6 +1129,10 @@ export const App: React.FC = () => {
       userTeamId: teamId,
       currentWeek: 1,
       seasonYear: 2026,
+      seasonPhase: 'regular',
+      playoffBracket: null,
+      seasonRecap: null,
+      lastBatchSimSummary: null,
       activeTab: 'dashboard',
       scoutingPoints: 60,
       coach: newCoach,
@@ -978,6 +1155,10 @@ export const App: React.FC = () => {
     setUserTeamId(teamId);
     setCurrentWeek(1);
     setSeasonYear(2026);
+    setSeasonPhase('regular');
+    setPlayoffBracket(null);
+    setSeasonRecap(null);
+    setLastBatchSimSummary(null);
     setCompletedWeekResults({});
     setWeekHalftimeStates({});
     setLeagueNews(initialNews);
@@ -1073,11 +1254,13 @@ export const App: React.FC = () => {
       {/* Main Navigation Bar */}
       <Navigation
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         unlockedScoutingTier={scoutingReport.scoutingTierUnlocked}
         availableSkillPoints={coach.skillPoints}
         pendingPlayerUpgrades={userTeam.roster.reduce((sum, p) => sum + (p.upgradePoints ?? 0), 0)}
         isGameplanReady={gameplan.gameplanReadinessScore >= 70}
+        seasonPhase={seasonPhase}
+        unclaimedSeasonDev={!!seasonRecap && !seasonRecap.developmentClaimed}
       />
 
       {/* Main Content Area */}
@@ -1088,10 +1271,15 @@ export const App: React.FC = () => {
             userTeam={userTeam}
             opponentTeam={opponentTeam}
             currentWeek={currentWeek}
+            seasonYear={seasonYear}
+            seasonPhase={seasonPhase}
             coach={coach}
             gameplan={gameplan}
             scoutingReport={scoutingReport}
-            onNavigate={setActiveTab}
+            lastBatchSimSummary={lastBatchSimSummary}
+            onDismissBatchSummary={() => setLastBatchSimSummary(null)}
+            onSimulateMultiWeek={handleSimulateMultiWeek}
+            onNavigate={handleSelectTab}
           />
         )}
 
@@ -1304,6 +1492,23 @@ export const App: React.FC = () => {
           <CoachTreeView
             coach={coach}
             onUpgradeSkill={handleUpgradeSkill}
+          />
+        )}
+
+        {activeTab === 'recap' && (
+          <SeasonRecapView
+            seasonPhase={seasonPhase}
+            seasonYear={seasonYear}
+            allTeams={allTeams}
+            userTeam={userTeam}
+            playoffBracket={playoffBracket}
+            seasonRecap={seasonRecap}
+            onSimPlayoffRound={handleSimPlayoffRound}
+            onSimAllPlayoffs={handleSimAllPlayoffs}
+            onClaimDevelopment={handleClaimSeasonDevelopment}
+            onProceedToOffseason={handleProceedToOffseason}
+            onOpenRoster={() => setActiveTab('roster')}
+            onOpenGameplan={() => setActiveTab('gameplan')}
           />
         )}
 

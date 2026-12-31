@@ -10,7 +10,9 @@ import {
   Newspaper,
   ShieldAlert,
   Calendar,
+  Trophy,
 } from 'lucide-react';
+import { SeasonPhase } from '../engine/seasonRecapEngine';
 
 export type NavTab =
   | 'dashboard'
@@ -22,6 +24,7 @@ export type NavTab =
   | 'draft'
   | 'standings'
   | 'coachTree'
+  | 'recap'
   | 'offseason';
 
 interface NavigationProps {
@@ -31,6 +34,8 @@ interface NavigationProps {
   availableSkillPoints: number;
   pendingPlayerUpgrades?: number;
   isGameplanReady: boolean;
+  seasonPhase?: SeasonPhase;
+  unclaimedSeasonDev?: boolean;
 }
 
 export const Navigation: React.FC<NavigationProps> = ({
@@ -40,7 +45,10 @@ export const Navigation: React.FC<NavigationProps> = ({
   availableSkillPoints,
   pendingPlayerUpgrades = 0,
   isGameplanReady,
+  seasonPhase = 'regular',
+  unclaimedSeasonDev = false,
 }) => {
+  const showRecapTab = seasonPhase === 'playoffs' || seasonPhase === 'season_recap' || seasonPhase === 'offseason';
   const tabs: { id: NavTab; label: string; icon: React.ReactNode; badge?: string; badgeTone?: 'blue' | 'red' | 'green' }[] = [
     { id: 'dashboard', label: 'Hub', icon: <LayoutDashboard className="w-3.5 h-3.5" /> },
     { id: 'scouting', label: 'Film Room', icon: <Tv className="w-3.5 h-3.5" />, badge: `T${unlockedScoutingTier}`, badgeTone: 'blue' },
@@ -51,6 +59,17 @@ export const Navigation: React.FC<NavigationProps> = ({
     { id: 'draft', label: 'Draft', icon: <GraduationCap className="w-3.5 h-3.5" /> },
     { id: 'standings', label: 'League News', icon: <Newspaper className="w-3.5 h-3.5" /> },
     { id: 'coachTree', label: 'Skill Tree', icon: <ShieldAlert className="w-3.5 h-3.5" />, badge: availableSkillPoints > 0 ? `+${availableSkillPoints}` : undefined, badgeTone: 'red' },
+    ...(showRecapTab
+      ? [
+          {
+            id: 'recap' as NavTab,
+            label: seasonPhase === 'playoffs' ? 'Playoffs' : 'Season Recap',
+            icon: <Trophy className="w-3.5 h-3.5" />,
+            badge: seasonPhase === 'playoffs' ? 'LIVE' : unclaimedSeasonDev ? 'DEV!' : 'DONE',
+            badgeTone: (seasonPhase === 'playoffs' || unclaimedSeasonDev ? 'red' : 'green') as 'blue' | 'red' | 'green',
+          },
+        ]
+      : []),
     { id: 'offseason', label: 'Off-Season', icon: <Calendar className="w-3.5 h-3.5" />, badge: '6-STG', badgeTone: 'blue' },
   ];
 

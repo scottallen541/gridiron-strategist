@@ -1044,7 +1044,11 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
               onClick={onAdvanceWeek}
               className="bg-[#14171A] hover:bg-[#1D4ED8] text-[#FAFBF9] font-display text-lg font-bold tracking-wider px-6 py-3 rounded-[2px] shadow-[3px_3px_0_rgba(29,78,216,0.35)] flex items-center gap-2 transition-colors cursor-pointer"
             >
-              <span>ADVANCE TO WEEK {currentWeek + 1} &amp; SIMULATE LEAGUE</span>
+              <span>
+                {currentWeek >= 18
+                  ? 'FINISH REGULAR SEASON → ENTER NFL PLAYOFFS'
+                  : `ADVANCE TO WEEK ${currentWeek + 1} & SIMULATE LEAGUE`}
+              </span>
               <ArrowForward className="w-4 h-4" />
             </button>
           </div>
