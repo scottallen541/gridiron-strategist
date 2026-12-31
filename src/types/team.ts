@@ -20,7 +20,19 @@ export interface TeamRecord {
   conferenceLosses: number;
   pointsFor: number;
   pointsAgainst: number;
-  streak: string; // e.g. "W3", "L1"
+  streak: string; // e.g. "W3", "L1", "T1"
+}
+
+export function formatRecord(record: Pick<TeamRecord, 'wins' | 'losses' | 'ties'>): string {
+  return record.ties > 0
+    ? `${record.wins}-${record.losses}-${record.ties}`
+    : `${record.wins}-${record.losses}`;
+}
+
+export function getWinPct(record: Pick<TeamRecord, 'wins' | 'losses' | 'ties'>): number {
+  const games = record.wins + record.losses + (record.ties || 0);
+  if (games === 0) return 0.5;
+  return (record.wins + 0.5 * (record.ties || 0)) / games;
 }
 
 export interface TeamColors {

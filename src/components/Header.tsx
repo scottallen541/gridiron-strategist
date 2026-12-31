@@ -1,6 +1,6 @@
 import React from 'react';
 import { CoachProfile } from '../types/coach';
-import { Team } from '../types/team';
+import { Team, formatRecord } from '../types/team';
 import { TeamLogo } from './TeamLogo';
 import { Zap, ChevronRight, Home, Save, Check } from 'lucide-react';
 
@@ -73,7 +73,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {userTeam.name}
                 </h1>
                 <span className="font-tech text-[11px] font-bold px-1.5 py-0.5 bg-[#E7EBE4] border border-[#1C2127] rounded-[2px] text-[#14171A]">
-                  {userTeam.record.wins}-{userTeam.record.losses}
+                  {formatRecord(userTeam.record)}
                 </span>
                 <span
                   className={`font-tech text-[10px] px-1.5 py-0.5 rounded-[2px] font-bold uppercase tracking-wider border ${diffBadgeClass}`}
@@ -88,7 +88,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <span>VS</span>
                 <TeamLogo team={opponentTeam} size="xs" />
                 <span className="font-bold text-[#14171A]">
-                  {opponentTeam.abbreviation} ({opponentTeam.record.wins}-{opponentTeam.record.losses})
+                  {opponentTeam.abbreviation} ({formatRecord(opponentTeam.record)})
                 </span>
               </div>
             </div>

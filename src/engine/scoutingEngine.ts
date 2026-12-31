@@ -1,4 +1,4 @@
-import { Team } from '../types/team';
+import { Team, formatRecord } from '../types/team';
 import { CoachProfile } from '../types/coach';
 import { ScoutingReport, OpponentFormationTendency, SituationalTendency, TargetDistributionItem, FavoredPlayTelemetry, OpponentWeakness } from '../types/gameplan';
 
@@ -274,7 +274,7 @@ export function generateScoutingReport(opponent: Team, userTeam: Team, coach: Co
   return {
     opponentTeamId: opponent.id,
     opponentTeamName: opponent.name,
-    opponentRecord: `${opponent.record.wins}-${opponent.record.losses}`,
+    opponentRecord: formatRecord(opponent.record),
     offensiveRating: opponent.offensiveRating,
     defensiveRating: opponent.defensiveRating,
     scoutingTierUnlocked: tier,

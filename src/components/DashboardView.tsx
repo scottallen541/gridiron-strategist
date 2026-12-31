@@ -1,5 +1,5 @@
 import React from 'react';
-import { Team } from '../types/team';
+import { Team, formatRecord } from '../types/team';
 import { CoachProfile } from '../types/coach';
 import { Gameplan, ScoutingReport } from '../types/gameplan';
 import { MADDEN_OFFENSIVE_PLAYBOOKS, MADDEN_DEFENSIVE_PLAYBOOKS } from '../data/maddenPlaybooks';
@@ -93,7 +93,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {userTeam.name}
                 </div>
                 <div className="font-tech text-xs text-[#4E565E] mt-1">
-                  REC <strong className="text-[#14171A]">{userTeam.record.wins}-{userTeam.record.losses}</strong> • OFF <strong className="text-[#15803D]">{userTeam.offensiveRating}</strong> • DEF <strong className="text-[#1D4ED8]">{userTeam.defensiveRating}</strong>
+                  REC <strong className="text-[#14171A]">{formatRecord(userTeam.record)}</strong> • OFF <strong className="text-[#15803D]">{userTeam.offensiveRating}</strong> • DEF <strong className="text-[#1D4ED8]">{userTeam.defensiveRating}</strong>
                 </div>
               </div>
             </div>
@@ -121,7 +121,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {opponentTeam.name}
                 </div>
                 <div className="font-tech text-xs text-[#4E565E] mt-1">
-                  REC <strong className="text-[#14171A]">{opponentTeam.record.wins}-{opponentTeam.record.losses}</strong> • OFF <strong className="text-[#B45309]">{opponentTeam.offensiveRating}</strong> • DEF <strong className="text-[#C81E35]">{opponentTeam.defensiveRating}</strong>
+                  REC <strong className="text-[#14171A]">{formatRecord(opponentTeam.record)}</strong> • OFF <strong className="text-[#B45309]">{opponentTeam.offensiveRating}</strong> • DEF <strong className="text-[#C81E35]">{opponentTeam.defensiveRating}</strong>
                 </div>
               </div>
               <TeamLogo team={opponentTeam} size="xl" />
@@ -323,7 +323,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="draft-subpanel p-2.5">
               <div className="font-tech text-[10px] uppercase text-[#4E565E]">Career Record</div>
               <div className="font-tech text-xs font-bold text-[#14171A] mt-0.5">
-                {coach.stats.wins}W – {coach.stats.losses}L ({coach.archetype.toUpperCase()})
+                {coach.stats.wins}W – {coach.stats.losses}L{coach.stats.ties ? ` – ${coach.stats.ties}T` : ''} ({coach.archetype.toUpperCase()})
               </div>
             </div>
 

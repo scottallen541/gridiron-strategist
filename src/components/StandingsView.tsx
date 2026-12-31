@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Team, Conference, Division } from '../types/team';
+import { Team, Conference, Division, formatRecord, getWinPct } from '../types/team';
 import { ScheduledGame } from '../types/game';
 import { TeamLogo } from './TeamLogo';
 import { Trophy } from 'lucide-react';
@@ -24,6 +24,8 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
     return teams
       .filter(t => t.conference === conf && t.division === div)
       .sort((a, b) => {
+        const pctDiff = getWinPct(b.record) - getWinPct(a.record);
+        if (Math.abs(pctDiff) > 0.0001) return pctDiff;
         if (b.record.wins !== a.record.wins) return b.record.wins - a.record.wins;
         return (b.record.pointsFor - b.record.pointsAgainst) - (a.record.pointsFor - a.record.pointsAgainst);
       });
@@ -105,7 +107,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                 <div key={div} className="draft-panel overflow-hidden">
                   <div className="draft-band px-4 py-2.5 font-heading font-bold text-xs text-[#14171A] uppercase tracking-wider flex items-center justify-between">
                     <span>{selectedConf} {div}</span>
-                    <span className="font-tech text-[10px] text-[#4E565E]">DIFF &nbsp;|&nbsp; W - L</span>
+                    <span className="font-tech text-[10px] text-[#4E565E]">DIFF &nbsp;|&nbsp; REC</span>
                   </div>
 
                   <div className="divide-y divide-[#C8D0C5]">
@@ -123,8 +125,8 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                             <div className={`font-tech text-[11px] font-semibold w-10 ${diff > 0 ? 'text-[#15803D]' : diff < 0 ? 'text-[#C81E35]' : 'text-[#4E565E]'}`}>
                               {diff > 0 ? `+${diff}` : diff}
                             </div>
-                            <div className="font-tech font-bold text-[#14171A] text-sm w-12">
-                              {team.record.wins}-{team.record.losses}
+                            <div className="font-tech font-bold text-[#14171A] text-sm min-w-[3.25rem]">
+                              {formatRecord(team.record)}
                             </div>
                           </div>
                         </div>
@@ -158,7 +160,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                     <div className="flex items-center gap-2">
                       <TeamLogo team={away} size="xs" />
                       <span className="font-heading font-bold uppercase text-[#14171A] text-xs truncate">
-                        {away.name} <span className="font-tech text-[#4E565E]">({away.record.wins}-{away.record.losses})</span>
+                        {away.name} <span className="font-tech text-[#4E565E]">({formatRecord(away.record)})</span>
                       </span>
                       {game.boxScore && <span className="font-tech font-bold text-[#14171A] ml-auto">{game.boxScore.awayScore}</span>}
                     </div>
@@ -166,7 +168,7 @@ export const StandingsView: React.FC<StandingsViewProps> = ({
                     <div className="flex items-center gap-2">
                       <TeamLogo team={home} size="xs" />
                       <span className="font-heading font-bold uppercase text-[#14171A] text-xs truncate">
-                        {home.name} <span className="font-tech text-[#4E565E]">({home.record.wins}-{home.record.losses})</span>
+                        {home.name} <span className="font-tech text-[#4E565E]">({formatRecord(home.record)})</span>
                       </span>
                       {game.boxScore && <span className="font-tech font-bold text-[#14171A] ml-auto">{game.boxScore.homeScore}</span>}
                     </div>

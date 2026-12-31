@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ScoutingReport } from '../types/gameplan';
 import { CoachProfile } from '../types/coach';
-import { Team } from '../types/team';
+import { Team, formatRecord } from '../types/team';
 import { TeamLogo, TeamWatermark } from './TeamLogo';
 import { 
   Tv, 
@@ -71,7 +71,7 @@ export const ScoutingView: React.FC<ScoutingViewProps> = ({
               <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#14171A] flex items-center gap-3 leading-none">
                 <span>SCOUTING DOSSIER: {opponent.name}</span>
                 <span className="font-tech text-xs font-bold px-2 py-0.5 rounded-[2px] bg-[#E7EBE4] border border-[#1C2127] text-[#14171A]">
-                  {opponent.record.wins}-{opponent.record.losses}
+                  {formatRecord(opponent.record)}
                 </span>
               </h2>
               <p className="text-xs text-[#4E565E] mt-1.5 max-w-2xl">

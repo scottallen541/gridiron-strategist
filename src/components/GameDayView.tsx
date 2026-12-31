@@ -408,10 +408,10 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
           <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] px-6 py-3 text-center min-w-[235px]">
             <div className="font-tech text-xs font-bold text-[#C81E35] tracking-widest uppercase">
               {phase === 'final'
-                ? 'FINAL SCORE'
+                ? currentPlay.quarter >= 5 ? 'FINAL (OT)' : 'FINAL SCORE'
                 : phase === 'halftime'
                   ? 'HALFTIME • 0:00'
-                  : `Q${currentPlay.quarter} • ${currentPlay.timeRemaining}`}
+                  : `${currentPlay.quarter >= 5 ? 'OT' : `Q${currentPlay.quarter}`} • ${currentPlay.timeRemaining}`}
             </div>
             <div className="font-display text-2xl font-bold text-[#14171A] leading-tight mt-0.5">
               {phase === 'final' ? (
@@ -424,7 +424,7 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
             </div>
             <div className="font-tech text-[10px] text-[#4E565E] mt-0.5 uppercase">
               {phase === 'halftime'
-                ? '1 OFFENSE + 1 DEFENSE ADJUSTMENT'
+                ? hasDualHalftime ? '1 OFFENSE + 1 DEFENSE ADJUSTMENT' : '1 ADJUSTMENT (OFF OR DEF)'
                 : `BALL ON ${currentPlay.yardLine <= 50 ? `OWN ${currentPlay.yardLine}` : `OPP ${100 - currentPlay.yardLine}`}`}
             </div>
           </div>
@@ -494,7 +494,7 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
                   AT {ballSpotLabel}
                 </span>
                 <span className="px-2 py-0.5 rounded-[2px] bg-[#E7EBE4] text-[#4E565E] font-bold">
-                  Q{currentPlay.quarter} • {currentPlay.timeRemaining}
+                  {currentPlay.quarter >= 5 ? 'OT' : `Q${currentPlay.quarter}`} • {currentPlay.timeRemaining}
                 </span>
               </div>
             </div>
@@ -833,12 +833,20 @@ export const GameDayView: React.FC<GameDayViewProps> = ({
               WEEK {String(currentWeek).padStart(2, '0')} OFFICIAL DEBRIEF
             </span>
             <h2 className={`font-display text-4xl sm:text-5xl font-bold leading-none pt-1 ${
-              simResult.boxScore.homeScore > simResult.boxScore.awayScore ? 'text-[#15803D]' : 'text-[#C81E35]'
+              simResult.boxScore.homeScore > simResult.boxScore.awayScore
+                ? 'text-[#15803D]'
+                : simResult.boxScore.homeScore === simResult.boxScore.awayScore
+                  ? 'text-[#B45309]'
+                  : 'text-[#C81E35]'
             }`}>
-              {simResult.boxScore.homeScore > simResult.boxScore.awayScore ? 'VICTORY' : 'DEFEAT'}
+              {simResult.boxScore.homeScore > simResult.boxScore.awayScore
+                ? simResult.boxScore.homeQuarterScores.length > 4 ? 'OVERTIME VICTORY' : 'VICTORY'
+                : simResult.boxScore.homeScore === simResult.boxScore.awayScore
+                  ? 'TIE GAME (OT)'
+                  : simResult.boxScore.homeQuarterScores.length > 4 ? 'OVERTIME DEFEAT' : 'DEFEAT'}
             </h2>
             <p className="font-tech text-sm font-bold text-[#14171A]">
-              FINAL: {userTeam.name.toUpperCase()} {simResult.boxScore.homeScore} — {opponentTeam.name.toUpperCase()} {simResult.boxScore.awayScore}
+              FINAL{simResult.boxScore.homeQuarterScores.length > 4 ? ' (OT)' : ''}: {userTeam.name.toUpperCase()} {simResult.boxScore.homeScore} — {opponentTeam.name.toUpperCase()} {simResult.boxScore.awayScore}
             </p>
           </div>
 

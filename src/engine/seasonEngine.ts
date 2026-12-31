@@ -1,4 +1,4 @@
-import { Team } from '../types/team';
+import { Team, formatRecord } from '../types/team';
 import { Player, Position } from '../types/player';
 import { ScheduledGame, BoxScore, PlayerGameLog } from '../types/game';
 import { LeagueNewsItem, LeagueNewsCategory } from '../types/league';
@@ -595,7 +595,7 @@ export function simulateLeagueWeek(
         category: 'upset',
         badge: 'UPSET ALERT',
         headline: `${biggestUpset.winner.name} Stun ${biggestUpset.loser.name}, ${biggestUpset.wScore}–${biggestUpset.lScore}`,
-        summary: `Despite entering as a ratings underdog, ${biggestUpset.winner.name} (${biggestUpset.winner.record.wins}-${biggestUpset.winner.record.losses}) pulled off the Week ${week} shocker over ${biggestUpset.loser.name} (${biggestUpset.loser.record.wins}-${biggestUpset.loser.record.losses}).`,
+        summary: `Despite entering as a ratings underdog, ${biggestUpset.winner.name} (${formatRecord(biggestUpset.winner.record)}) pulled off the Week ${week} shocker over ${biggestUpset.loser.name} (${formatRecord(biggestUpset.loser.record)}).`,
         teamIds: [biggestUpset.winner.id, biggestUpset.loser.id],
       })
     );
@@ -607,7 +607,7 @@ export function simulateLeagueWeek(
         category: 'headline',
         badge: 'GAME OF THE WEEK',
         headline: `${closestThriller.winner.name} Edge ${closestThriller.loser.name} in ${closestThriller.wScore}–${closestThriller.lScore} Shootout`,
-        summary: `A back-and-forth Week ${week} thriller saw ${closestThriller.winner.name} pull away late to move to ${closestThriller.winner.record.wins}-${closestThriller.winner.record.losses}.`,
+        summary: `A back-and-forth Week ${week} thriller saw ${closestThriller.winner.name} pull away late to move to ${formatRecord(closestThriller.winner.record)}.`,
         teamIds: [closestThriller.winner.id, closestThriller.loser.id],
       })
     );
@@ -691,7 +691,7 @@ export function simulateLeagueWeek(
             category: 'transaction',
             badge: 'LEAGUE TRADE',
             headline: `TRADE: ${buyer.name} Acquire ${targetPlayer.position} ${targetPlayer.name} from ${seller.name}`,
-            summary: `Ahead of the Week 9 deadline, ${buyer.name} (${buyer.record.wins}-${buyer.record.losses}) acquired veteran ${targetPlayer.position} ${targetPlayer.name} (${targetPlayer.overall} OVR) in exchange for young ${returnPlayer.position} ${returnPlayer.name} (${returnPlayer.overall} OVR, Age ${returnPlayer.age}).`,
+            summary: `Ahead of the Week 9 deadline, ${buyer.name} (${formatRecord(buyer.record)}) acquired veteran ${targetPlayer.position} ${targetPlayer.name} (${targetPlayer.overall} OVR) in exchange for young ${returnPlayer.position} ${returnPlayer.name} (${returnPlayer.overall} OVR, Age ${returnPlayer.age}).`,
             teamIds: [buyer.id, seller.id],
             playerName: targetPlayer.name,
           })

@@ -51,8 +51,9 @@ export const LiveBoxScore: React.FC<LiveBoxScoreProps> = ({
   const [activeSubView, setActiveSubView] = useState<'boxscore' | 'playbyplay'>('boxscore');
 
   const liveData = useMemo(() => {
-    const homeQ = [0, 0, 0, 0];
-    const awayQ = [0, 0, 0, 0];
+    const homeQ = [0, 0, 0, 0, 0];
+    const awayQ = [0, 0, 0, 0, 0];
+    let hasOt = false;
     let homePassYds = 0;
     let awayPassYds = 0;
     let homeRushYds = 0;
@@ -104,7 +105,8 @@ export const LiveBoxScore: React.FC<LiveBoxScoreProps> = ({
 
     for (const p of playsUpToNow) {
       const isHomeOff = p.possessionTeamId === homeTeam.id;
-      const qIdx = Math.min(3, Math.max(0, (p.quarter || 1) - 1));
+      if ((p.quarter || 1) >= 5) hasOt = true;
+      const qIdx = Math.min(4, Math.max(0, (p.quarter || 1) - 1));
 
       if (p.pointsScored && p.pointsScored > 0) {
         if (isHomeOff) homeQ[qIdx] += p.pointsScored;
@@ -196,6 +198,7 @@ export const LiveBoxScore: React.FC<LiveBoxScoreProps> = ({
     return {
       homeQ,
       awayQ,
+      hasOt,
       homeScore,
       awayScore,
       homeTotalYds: homePassYds + homeRushYds,
@@ -222,12 +225,18 @@ export const LiveBoxScore: React.FC<LiveBoxScoreProps> = ({
   const activeTeam = selectedTeamTab === 'home' ? homeTeam : awayTeam;
   const activeStats = selectedTeamTab === 'home' ? liveData.homePlayers : liveData.awayPlayers;
 
+  const quarterCols = liveData.hasOt || currentQuarter >= 5 ? [1, 2, 3, 4, 5] : [1, 2, 3, 4];
+
   const statusTag =
     phase === 'final'
-      ? 'FINAL BOX SCORE'
+      ? liveData.hasOt
+        ? 'FINAL BOX SCORE (OT)'
+        : 'FINAL BOX SCORE'
       : phase === 'halftime'
         ? 'HALFTIME BOX SCORE'
-        : `LIVE BOX SCORE • Q${Math.min(4, currentQuarter)}`;
+        : currentQuarter >= 5
+          ? 'LIVE BOX SCORE • OT'
+          : `LIVE BOX SCORE • Q${currentQuarter}`;
 
   const showQuarterScore = (qNum: number) => {
     if (phase === 'final') return true;
@@ -311,7 +320,7 @@ export const LiveBoxScore: React.FC<LiveBoxScoreProps> = ({
               <thead>
                 <tr className="border-b-[1.5px] border-[#1C2127] text-[#4E565E] text-[10px]">
                   <th className="text-left py-1.5 font-bold">TEAM</th>
-                  {[1, 2, 3, 4].map(q => (
+                  {quarterCols.map(q => (
                     <th
                       key={q}
                       className={`text-center py-1.5 w-9 font-bold ${
@@ -320,7 +329,7 @@ export const LiveBoxScore: React.FC<LiveBoxScoreProps> = ({
                           : ''
                       }`}
                     >
-                      Q{q}
+                      {q === 5 ? 'OT' : `Q${q}`}
                     </th>
                   ))}
                   <th className="text-right py-1.5 w-11 font-bold text-[#14171A]">TOT</th>
@@ -337,7 +346,7 @@ export const LiveBoxScore: React.FC<LiveBoxScoreProps> = ({
                       <span className="font-tech text-[9px] text-[#1D4ED8] font-bold">YOU</span>
                     </div>
                   </td>
-                  {[1, 2, 3, 4].map(q => (
+                  {quarterCols.map(q => (
                     <td key={q} className="text-center py-2 text-[#14171A]">
                       {showQuarterScore(q) ? liveData.homeQ[q - 1] : '—'}
                     </td>
@@ -353,7 +362,7 @@ export const LiveBoxScore: React.FC<LiveBoxScoreProps> = ({
                       </span>
                     </div>
                   </td>
-                  {[1, 2, 3, 4].map(q => (
+                  {quarterCols.map(q => (
                     <td key={q} className="text-center py-2 text-[#4E565E]">
                       {showQuarterScore(q) ? liveData.awayQ[q - 1] : '—'}
                     </td>
@@ -644,7 +653,7 @@ export const LiveBoxScore: React.FC<LiveBoxScoreProps> = ({
                         {isHomePoss ? homeTeam.abbreviation : awayTeam.abbreviation}
                       </span>
                       <span className="text-[#4E565E]">
-                        Q{p.quarter} {p.timeRemaining}
+                        {p.quarter >= 5 ? 'OT' : `Q${p.quarter}`} {p.timeRemaining}
                       </span>
                       <span className="text-[#14171A]">
                         {p.down === 1 ? '1ST' : p.down === 2 ? '2ND' : p.down === 3 ? '3RD' : '4TH'} &amp; {p.distance}

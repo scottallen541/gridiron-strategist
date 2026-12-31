@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Team } from '../types/team';
+import { Team, formatRecord } from '../types/team';
 import { Player, Position, formatHeight } from '../types/player';
 import { DraftPick, TradeOfferItem } from '../types/draft';
 import { CoachProfile } from '../types/coach';
@@ -744,7 +744,7 @@ export const TradeView: React.FC<TradeViewProps> = ({
                                 {offer.offeringTeam.name}
                               </div>
                               <div className="font-tech text-[10px] text-[#4E565E]">
-                                {offer.offeringTeam.record.wins}-{offer.offeringTeam.record.losses} • {offer.offeringTeam.overallRating} OVR • Cap ${offer.offeringTeam.capInfo.availableCap.toFixed(1)}M
+                                {formatRecord(offer.offeringTeam.record)} • {offer.offeringTeam.overallRating} OVR • Cap ${offer.offeringTeam.capInfo.availableCap.toFixed(1)}M
                               </div>
                             </div>
                           </div>
@@ -1068,7 +1068,7 @@ export const TradeView: React.FC<TradeViewProps> = ({
                   >
                     {otherTeams.map(t => (
                       <option key={t.id} value={t.id}>
-                        {t.name} ({t.record.wins}-{t.record.losses} • {t.overallRating} OVR)
+                        {t.name} ({formatRecord(t.record)} • {t.overallRating} OVR)
                       </option>
                     ))}
                   </select>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Team, Conference, Division } from '../types/team';
+import { Team, Conference, Division, formatRecord, getWinPct } from '../types/team';
 import { Player } from '../types/player';
 import { ScheduledGame } from '../types/game';
 import { LeagueNewsCategory, LeagueNewsItem } from '../types/league';
@@ -35,6 +35,7 @@ interface TeamAggStats {
   wins: number;
   losses: number;
   ties: number;
+  winPct: number;
   pf: number;
   pa: number;
   pfPg: number;
@@ -86,6 +87,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
         wins: t.record.wins,
         losses: t.record.losses,
         ties: t.record.ties,
+        winPct: getWinPct(t.record),
         pf: t.record.pointsFor,
         pa: t.record.pointsAgainst,
         pfPg: 0,
@@ -184,14 +186,18 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
     return leagueNews.filter(item => newsFilter === 'all' || item.category === newsFilter);
   }, [leagueNews, newsFilter]);
 
+  const compareTeamStandings = (a: Team, b: Team) => {
+    const pctDiff = getWinPct(b.record) - getWinPct(a.record);
+    if (Math.abs(pctDiff) > 0.0001) return pctDiff;
+    if (b.record.wins !== a.record.wins) return b.record.wins - a.record.wins;
+    return (b.record.pointsFor - b.record.pointsAgainst) - (a.record.pointsFor - a.record.pointsAgainst);
+  };
+
   // Standings helpers
   const getDivisionTeams = (conf: Conference, div: Division) => {
     return teams
       .filter(t => t.conference === conf && t.division === div)
-      .sort((a, b) => {
-        if (b.record.wins !== a.record.wins) return b.record.wins - a.record.wins;
-        return (b.record.pointsFor - b.record.pointsAgainst) - (a.record.pointsFor - a.record.pointsAgainst);
-      });
+      .sort(compareTeamStandings);
   };
 
   // Playoff seeding (#1-4 division leaders, #5-7 wild cards)
@@ -199,17 +205,11 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
     const divWinners = divisions
       .map(d => getDivisionTeams(selectedConf, d)[0])
       .filter(Boolean)
-      .sort((a, b) => {
-        if (b.record.wins !== a.record.wins) return b.record.wins - a.record.wins;
-        return (b.record.pointsFor - b.record.pointsAgainst) - (a.record.pointsFor - a.record.pointsAgainst);
-      });
+      .sort(compareTeamStandings);
     const winnerIds = new Set(divWinners.map(t => t.id));
     const wildCards = teams
       .filter(t => t.conference === selectedConf && !winnerIds.has(t.id))
-      .sort((a, b) => {
-        if (b.record.wins !== a.record.wins) return b.record.wins - a.record.wins;
-        return (b.record.pointsFor - b.record.pointsAgainst) - (a.record.pointsFor - a.record.pointsAgainst);
-      });
+      .sort(compareTeamStandings);
     return { divWinners, wildCards: wildCards.slice(0, 3), inTheHunt: wildCards.slice(3, 6) };
   }, [teams, selectedConf]);
 
@@ -498,10 +498,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
               </div>
               <div className="divide-y divide-[#C8D0C5] text-xs">
                 {[...teams]
-                  .sort((a, b) => {
-                    if (b.record.wins !== a.record.wins) return b.record.wins - a.record.wins;
-                    return (b.record.pointsFor - b.record.pointsAgainst) - (a.record.pointsFor - a.record.pointsAgainst);
-                  })
+                  .sort(compareTeamStandings)
                   .slice(0, 6)
                   .map((t, idx) => {
                     const diff = t.record.pointsFor - t.record.pointsAgainst;
@@ -520,7 +517,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                             {diff > 0 ? `+${diff}` : diff}
                           </span>
                           <span className="font-bold text-[#14171A]">
-                            {t.record.wins}-{t.record.losses}
+                            {formatRecord(t.record)}
                           </span>
                         </div>
                       </div>
@@ -563,7 +560,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                   <div key={div} className="draft-panel overflow-hidden">
                     <div className="draft-band px-4 py-2.5 font-heading font-bold text-xs text-[#14171A] uppercase tracking-wider flex items-center justify-between">
                       <span>{selectedConf} {div}</span>
-                      <span className="font-tech text-[10px] text-[#4E565E]">PF / PA &nbsp;|&nbsp; DIFF &nbsp;|&nbsp; W-L</span>
+                      <span className="font-tech text-[10px] text-[#4E565E]">PF / PA &nbsp;|&nbsp; DIFF &nbsp;|&nbsp; REC</span>
                     </div>
 
                     <div className="divide-y divide-[#C8D0C5]">
@@ -592,8 +589,8 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                               <div className={`font-tech text-[11px] font-semibold w-9 ${diff > 0 ? 'text-[#15803D]' : diff < 0 ? 'text-[#C81E35]' : 'text-[#4E565E]'}`}>
                                 {diff > 0 ? `+${diff}` : diff}
                               </div>
-                              <div className="font-tech font-bold text-[#14171A] text-sm w-11">
-                                {team.record.wins}-{team.record.losses}
+                              <div className="font-tech font-bold text-[#14171A] text-sm min-w-[3rem]">
+                                {formatRecord(team.record)}
                               </div>
                             </div>
                           </div>
@@ -643,7 +640,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                       </div>
                     </div>
                     <span className="font-tech font-bold text-[#14171A] shrink-0">
-                      {t.record.wins}-{t.record.losses}
+                      {formatRecord(t.record)}
                     </span>
                   </div>
                 ))}
@@ -658,7 +655,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                       <span className="font-heading font-bold uppercase text-[#4E565E] truncate">{t.name}</span>
                     </div>
                     <span className="font-tech text-[#4E565E] shrink-0">
-                      {t.record.wins}-{t.record.losses}
+                      {formatRecord(t.record)}
                     </span>
                   </div>
                 ))}
@@ -878,7 +875,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                 <tr>
                   <th className="py-2.5 px-3 w-10">RK</th>
                   <th className="py-2.5 px-3">FRANCHISE</th>
-                  <th className="py-2.5 px-2.5 text-center cursor-pointer hover:text-[#14171A]" onClick={() => toggleTeamSort('wins')}>REC</th>
+                  <th className="py-2.5 px-2.5 text-center cursor-pointer hover:text-[#14171A]" onClick={() => toggleTeamSort('winPct')}>REC</th>
                   <th className="py-2.5 px-2.5 text-right cursor-pointer hover:text-[#14171A]" onClick={() => toggleTeamSort('pfPg')}>PF/G</th>
                   <th className="py-2.5 px-2.5 text-right cursor-pointer hover:text-[#14171A]" onClick={() => toggleTeamSort('paPg', true)}>PA/G</th>
                   <th className="py-2.5 px-2.5 text-right cursor-pointer hover:text-[#14171A]" onClick={() => toggleTeamSort('diff')}>DIFF</th>
@@ -902,7 +899,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                           <span className="font-heading font-bold uppercase text-[#14171A]">{row.team.name}</span>
                         </div>
                       </td>
-                      <td className="py-2.5 px-2.5 text-center font-tech font-bold text-[#14171A]">{row.wins}-{row.losses}</td>
+                      <td className="py-2.5 px-2.5 text-center font-tech font-bold text-[#14171A]">{formatRecord(row.team.record)}</td>
                       <td className="py-2.5 px-2.5 text-right font-tech font-bold text-[#15803D]">{row.pfPg.toFixed(1)}</td>
                       <td className="py-2.5 px-2.5 text-right font-tech text-[#C81E35]">{row.paPg.toFixed(1)}</td>
                       <td className={`py-2.5 px-2.5 text-right font-tech font-bold ${row.diff >= 0 ? 'text-[#15803D]' : 'text-[#C81E35]'}`}>
@@ -954,6 +951,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
               const away = teamsById.get(game.awayTeamId);
               if (!home || !away) return null;
               const isUserGame = home.id === userTeamId || away.id === userTeamId;
+              const wentToOt = !!game.boxScore && game.boxScore.homeQuarterScores.length > 4;
 
               return (
                 <div
@@ -966,7 +964,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                     <div className="flex items-center gap-2">
                       <TeamLogo team={away} size="xs" />
                       <span className="font-heading font-bold uppercase text-[#14171A] text-xs truncate">
-                        {away.name} <span className="font-tech text-[#4E565E]">({away.record.wins}-{away.record.losses})</span>
+                        {away.name} <span className="font-tech text-[#4E565E]">({formatRecord(away.record)})</span>
                       </span>
                       {game.boxScore && (
                         <span className={`font-tech font-bold ml-auto ${game.boxScore.awayScore > game.boxScore.homeScore ? 'text-[#15803D]' : 'text-[#14171A]'}`}>
@@ -978,7 +976,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                     <div className="flex items-center gap-2">
                       <TeamLogo team={home} size="xs" />
                       <span className="font-heading font-bold uppercase text-[#14171A] text-xs truncate">
-                        {home.name} <span className="font-tech text-[#4E565E]">({home.record.wins}-{home.record.losses})</span>
+                        {home.name} <span className="font-tech text-[#4E565E]">({formatRecord(home.record)})</span>
                       </span>
                       {game.boxScore && (
                         <span className={`font-tech font-bold ml-auto ${game.boxScore.homeScore > game.boxScore.awayScore ? 'text-[#15803D]' : 'text-[#14171A]'}`}>
@@ -996,7 +994,7 @@ export const LeagueHubView: React.FC<LeagueHubViewProps> = ({
                           : 'bg-[#15803D]/10 text-[#15803D] border-[#15803D]'
                       }`}
                     >
-                      {game.isCompleted ? 'FINAL' : 'UPCOMING'}
+                      {game.isCompleted ? (wentToOt ? 'FINAL (OT)' : 'FINAL') : 'UPCOMING'}
                     </span>
                     <div className="font-tech text-[10px] text-[#737D87] mt-1">{game.weather}</div>
                   </div>

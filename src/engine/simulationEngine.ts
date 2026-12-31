@@ -397,8 +397,9 @@ function buildBoxScoreFromState(state: InternalSimState): BoxScore {
 function runHalfSimulation(
   state: InternalSimState,
   activeUserGameplan: Gameplan,
-  startQuarter: 1 | 3,
-  endQuarter: 2 | 4
+  startQuarter: 1 | 3 | 5,
+  endQuarter: 2 | 4 | 5,
+  isOvertime: boolean = false
 ): void {
   const { userTeam, opponentTeam, oppGameplan, coach, homeTeam, awayTeam } = state;
   const isUserOffense = (teamId: string) => teamId === userTeam.id;
@@ -664,8 +665,9 @@ function runHalfSimulation(
   };
 
   let currentQuarter: number = startQuarter;
-  let secondsRemainingInQuarter = 900;
-  const maxDriveLimit = endQuarter === 2 ? 22 : 44;
+  let secondsRemainingInQuarter = isOvertime ? 600 : 900;
+  const maxDriveLimit = isOvertime ? state.driveCount + 10 : endQuarter === 2 ? 22 : 44;
+  let otDrivesCompleted = 0;
 
   while (currentQuarter <= endQuarter && state.driveCount < maxDriveLimit) {
     state.driveCount++;
@@ -1925,10 +1927,18 @@ function runHalfSimulation(
         playDuration = Math.floor(10 + Math.random() * 5); // ~12s out of bounds
       } else {
         // Running clock in-bounds play (huddle + play)
-        playDuration = Math.floor(31 + Math.random() * 11); // Balanced ~36s
-        if (offGp.tempo === 'Turbo (No-Huddle / Tempo Trap)') playDuration = Math.floor(21 + Math.random() * 8); // ~24.5s
-        else if (offGp.tempo === 'Up-Tempo (Hurry-Up)') playDuration = Math.floor(25 + Math.random() * 9); // ~29s
-        else if (isOffChewClock) playDuration = Math.floor(37 + Math.random() * 9); // ~41s
+        if (isOvertime) {
+          // Overtime urgency: both offenses operate with hurry-up / timeout awareness so 10:00 OT fits 3–5 real drives
+          playDuration =
+            secondsRemainingInQuarter <= 210
+              ? Math.floor(13 + Math.random() * 8) // ~17s final-stretch OT urgency
+              : Math.floor(19 + Math.random() * 9); // ~23.5s standard OT tempo
+        } else {
+          playDuration = Math.floor(31 + Math.random() * 11); // Balanced ~36s
+          if (offGp.tempo === 'Turbo (No-Huddle / Tempo Trap)') playDuration = Math.floor(21 + Math.random() * 8); // ~24.5s
+          else if (offGp.tempo === 'Up-Tempo (Hurry-Up)') playDuration = Math.floor(25 + Math.random() * 9); // ~29s
+          else if (isOffChewClock) playDuration = Math.floor(37 + Math.random() * 9); // ~41s
+        }
       }
 
       const actualElapsed = Math.min(playDuration, secondsRemainingInQuarter);
@@ -1987,9 +1997,29 @@ function runHalfSimulation(
         const maxFgRange = 46 + (kickPower - 75) * 0.7;
         const canFg = fgDist <= maxFgRange;
 
+        const offScoreNow = offenseTeam.id === homeTeam.id ? state.homeScore : state.awayScore;
+        const defScoreNow = offenseTeam.id === homeTeam.id ? state.awayScore : state.homeScore;
+        const scoreDeficit = defScoreNow - offScoreNow;
+
         let goForIt = false;
         if (offGp.fourthDownAggressiveness === 'Ultra-Aggressive' && yardLine > 38 && distance <= 4) goForIt = true;
         if (offGp.fourthDownAggressiveness === 'Analytics' && yardLine > 48 && distance <= 2) goForIt = true;
+        // In sudden-death OT tied in FG range, always kick the walk-off game-winner instead of risking 4th down!
+        if (isOvertime && otDrivesCompleted >= 2 && scoreDeficit === 0 && canFg) {
+          goForIt = false;
+        }
+        // In late OT tied near midfield outside FG range, go for 4th & manageable to win instead of punting for a tie
+        if (isOvertime && scoreDeficit === 0 && !canFg && secondsRemainingInQuarter <= 180 && yardLine >= 44 && distance <= 4) {
+          goForIt = true;
+        }
+        // In Overtime when trailing (e.g. matching opponent's TD/FG), NEVER punt away the game!
+        if (isOvertime && scoreDeficit > 0) {
+          if (scoreDeficit > 3 || !canFg) goForIt = true;
+        }
+        // Late Q4 trailing with under 2:30 left: go for it rather than punting away the game
+        if (!isOvertime && currentQuarter === 4 && secondsRemainingInQuarter <= 150 && scoreDeficit > 0) {
+          if (scoreDeficit > 3 || !canFg) goForIt = true;
+        }
 
         const fourthDeltas: PlayStatDelta[] = [];
         let fourthType: PlayEvent['playType'] = 'Punt';
@@ -2138,6 +2168,14 @@ function runHalfSimulation(
       driveResult === 'Touchdown' || driveResult === 'Field Goal'
         ? computeKickoffReturnStart()
         : clamp(nextPossessionStartYardLine, 1, 98);
+
+    // Authentic NFL Overtime Rules: both teams get a possession (2 drives), then sudden death on any lead!
+    if (isOvertime) {
+      otDrivesCompleted++;
+      if (otDrivesCompleted >= 2 && state.homeScore !== state.awayScore) {
+        break;
+      }
+    }
 
     if (currentQuarter > endQuarter || state.driveCount >= maxDriveLimit) break;
     state.currentPossessionTeamId = offenseTeam.id === homeTeam.id ? awayTeam.id : homeTeam.id;
@@ -2295,6 +2333,17 @@ export function simulateSecondHalf(
 
   runHalfSimulation(state, secondHalfGameplan, 3, 4);
 
+  // Authentic 10-Minute NFL Overtime when tied after 4 quarters!
+  let wentToOvertime = false;
+  if (state.homeScore === state.awayScore) {
+    wentToOvertime = true;
+    state.homeQuarterScores.push(0);
+    state.awayQuarterScores.push(0);
+    state.currentPossessionTeamId = Math.random() < 0.5 ? homeTeam.id : awayTeam.id;
+    state.nextDriveYardLine = computeKickoffReturnStart();
+    runHalfSimulation(state, secondHalfGameplan, 5, 5, true);
+  }
+
   const boxScore = buildBoxScoreFromState(state);
   const userCoherence = evaluateSchemeCoherence(secondHalfGameplan, userTeam);
   const userSkill = getSkillPlayers(userTeam);
@@ -2328,12 +2377,15 @@ export function simulateSecondHalf(
     state.totalUserSnaps > 0
       ? Math.round((state.favorableMatchupSnaps / state.totalUserSnaps) * 100)
       : 50;
+  const isTie = state.homeScore === state.awayScore;
   const userWon =
-    (isUserHome && state.homeScore > state.awayScore) ||
-    (!isUserHome && state.awayScore > state.homeScore);
+    !isTie &&
+    ((isUserHome && state.homeScore > state.awayScore) ||
+      (!isUserHome && state.awayScore > state.homeScore));
+  const oppWon = !isTie && !userWon;
   const conflictCount = userCoherence.diagnostics.filter(d => d.severity === 'conflict').length;
   const baseXp = 120;
-  const resultBonus = userWon ? 150 : 40;
+  const resultBonus = userWon ? 150 : isTie ? 90 : 40;
   const gameplanCounterBonus = Math.min(85, state.counterExecutionsCount * 15) + (matchupWinRate >= 55 ? 45 : 15);
   const touchesFulfillmentBonus = Math.abs(state.userRb1Carries - rb1TargetCarries) <= 5 ? 35 : 10;
   const defensiveLockdownBonus = state.opponentWr1Catches <= 5 ? 35 : 10;
@@ -2370,8 +2422,14 @@ export function simulateSecondHalf(
   const rb1Recs = rb1Log?.stats.receptions || 0;
   const rb1RecTargets = rb1Log?.stats.targets || 0;
 
+  const resultLabel = userWon
+    ? wentToOvertime ? 'OVERTIME VICTORY' : 'VICTORY'
+    : isTie
+      ? 'OVERTIME TIE'
+      : wentToOvertime ? 'OVERTIME DEFEAT' : 'DEFEAT';
+
   const gameplanNotes: string[] = [
-    `Game Result: ${userWon ? 'VICTORY' : 'DEFEAT'} — Created favorable attribute matchups on ${matchupWinRate}% of snaps (${state.favorableMatchupSnaps}/${state.totalUserSnaps}).`,
+    `Game Result: ${resultLabel} — Created favorable attribute matchups on ${matchupWinRate}% of snaps (${state.favorableMatchupSnaps}/${state.totalUserSnaps}).`,
     `Opponent Gameplan: ${opponentTeam.name} ran ${oppGameplan.offensiveStyle} (${oppGameplan.personnelPackage.split(' ')[0]} Pers.) on offense and ${oppGameplan.defensivePrimaryCoverage} (${oppGameplan.defensiveBlitzRate}) on defense.`,
     ...(halftimeNote ? [halftimeNote] : []),
     conflictCount > 0
@@ -2418,7 +2476,8 @@ export function simulateSecondHalf(
       ...coach.stats,
       gamesCoached: coach.stats.gamesCoached + 1,
       wins: coach.stats.wins + (userWon ? 1 : 0),
-      losses: coach.stats.losses + (userWon ? 0 : 1),
+      losses: coach.stats.losses + (oppWon ? 1 : 0),
+      ties: (coach.stats.ties || 0) + (isTie ? 1 : 0),
       gameplanMasteryBadges:
         coach.stats.gameplanMasteryBadges + (matchupWinRate >= 55 && conflictCount === 0 ? 1 : 0),
     },
@@ -2439,7 +2498,7 @@ export function simulateSecondHalf(
     opponentTeam,
     boxScore,
     !isUserHome,
-    !userWon,
+    oppWon,
     oppGameplan,
     undefined,
     true,
@@ -2451,10 +2510,11 @@ export function simulateSecondHalf(
     record: {
       ...userTeam.record,
       wins: userTeam.record.wins + (userWon ? 1 : 0),
-      losses: userTeam.record.losses + (userWon ? 0 : 1),
+      losses: userTeam.record.losses + (oppWon ? 1 : 0),
+      ties: (userTeam.record.ties || 0) + (isTie ? 1 : 0),
       pointsFor: userTeam.record.pointsFor + (isUserHome ? state.homeScore : state.awayScore),
       pointsAgainst: userTeam.record.pointsAgainst + (isUserHome ? state.awayScore : state.homeScore),
-      streak: userWon ? 'W1' : 'L1',
+      streak: userWon ? 'W1' : isTie ? 'T1' : 'L1',
     },
   };
 
@@ -2462,11 +2522,12 @@ export function simulateSecondHalf(
     ...oppProg.updatedTeam,
     record: {
       ...opponentTeam.record,
-      wins: opponentTeam.record.wins + (userWon ? 0 : 1),
+      wins: opponentTeam.record.wins + (oppWon ? 1 : 0),
       losses: opponentTeam.record.losses + (userWon ? 1 : 0),
+      ties: (opponentTeam.record.ties || 0) + (isTie ? 1 : 0),
       pointsFor: opponentTeam.record.pointsFor + (isUserHome ? state.awayScore : state.homeScore),
       pointsAgainst: opponentTeam.record.pointsAgainst + (isUserHome ? state.homeScore : state.awayScore),
-      streak: userWon ? 'L1' : 'W1',
+      streak: oppWon ? 'W1' : isTie ? 'T1' : 'L1',
     },
   };
 
