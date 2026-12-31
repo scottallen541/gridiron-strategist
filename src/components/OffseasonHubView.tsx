@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { Team } from '../types/team';
-import { Player, formatHeight } from '../types/player';
+import { Player } from '../types/player';
 import { DraftProspect, DraftPick } from '../types/draft';
 import { CoachProfile } from '../types/coach';
 import { StaffMember, TeamCoachingStaff } from '../types/staff';
 import { INITIAL_STAFF_CANDIDATES } from '../data/staffData';
-import { INITIAL_FREE_AGENTS } from '../data/freeAgencyData';
 import { 
   MADDEN_OFFENSIVE_PLAYBOOKS, 
   MADDEN_DEFENSIVE_PLAYBOOKS, 
@@ -15,6 +14,7 @@ import {
 import { PersonnelPackage, TempoStrategy } from '../types/strategy';
 import { TeamLogo, TeamWatermark } from './TeamLogo';
 import { LiveDraftEventView, CompletedDraftRookieEntry } from './LiveDraftEventView';
+import { FreeAgencyEventView, FreeAgencyCommitPayload } from './FreeAgencyEventView';
 import { LiveDraftSlot } from '../engine/liveDraftEngine';
 import { SeasonPhase } from '../engine/seasonRecapEngine';
 import confetti from 'canvas-confetti';
@@ -32,10 +32,8 @@ import {
   Zap, 
   Layers, 
   FastForward, 
-  Award,
   AlertCircle,
   FileSignature,
-  Plus,
   Lock
 } from 'lucide-react';
 
@@ -53,6 +51,7 @@ interface OffseasonHubViewProps {
   coach: CoachProfile;
   allPicks: DraftPick[];
   draftProspects: DraftProspect[];
+  existingFreeAgents: Player[];
   currentSeasonYear: number;
   activeDraftYear: number;
   seasonPhase: SeasonPhase;
@@ -63,6 +62,7 @@ interface OffseasonHubViewProps {
   championTeamId?: string;
   runnerUpTeamId?: string;
   onUpdateUserTeam: (updatedTeam: Team) => void;
+  onCommitFreeAgencyResults?: (payload: FreeAgencyCommitPayload) => void;
   onCommitDraftResults?: (payload: {
     userRookies: CompletedDraftRookieEntry[];
     aiTeamRookies: Record<string, Player[]>;
@@ -88,6 +88,7 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
   coach,
   allPicks,
   draftProspects,
+  existingFreeAgents,
   currentSeasonYear,
   activeDraftYear,
   seasonPhase,
@@ -98,12 +99,14 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
   championTeamId,
   runnerUpTeamId,
   onUpdateUserTeam: _onUpdateUserTeam,
+  onCommitFreeAgencyResults,
   onCommitDraftResults,
   onReturnToHub,
   onOpenDraftBoard,
   onCompleteOffseason,
 }) => {
   const [currentStage, setCurrentStage] = useState<OffseasonStage>(initialStage || 'resign');
+  const [hasEnteredFreeAgency, setHasEnteredFreeAgency] = useState<boolean>(initialStage === 'freeAgency');
 
   React.useEffect(() => {
     if (initialStage) {
@@ -111,9 +114,14 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
     }
   }, [initialStage]);
 
+  React.useEffect(() => {
+    if (currentStage === 'freeAgency' && !hasEnteredFreeAgency) {
+      setHasEnteredFreeAgency(true);
+    }
+  }, [currentStage, hasEnteredFreeAgency]);
+
   // Roster & Cap state
   const [roster, setRoster] = useState<Player[]>(userTeam.roster);
-  const [freeAgents, setFreeAgents] = useState<Player[]>(INITIAL_FREE_AGENTS);
   const [availableCap, setAvailableCap] = useState<number>(userTeam.capInfo.availableCap);
 
   // Staff State
@@ -141,14 +149,6 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
     'sub_nascar_pass_rush',
     'sub_star_wr_bracket',
   ]);
-  const [faPositionFilter, setFaPositionFilter] = useState<string>('ALL');
-
-  const filteredFreeAgents = freeAgents.filter(fa => {
-    if (faPositionFilter === 'ALL') return true;
-    if (faPositionFilter === 'DEF') return ['EDGE', 'DT', 'LB', 'CB', 'FS', 'SS'].includes(fa.position);
-    if (faPositionFilter === 'OL') return ['OT', 'OG', 'C'].includes(fa.position);
-    return fa.position === faPositionFilter;
-  });
 
   // Live NFL Draft Event completion state (preserved when navigating between stages)
   const [draftCompleted, setDraftCompleted] = useState<boolean>(false);
@@ -215,25 +215,17 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
     alert(`Franchise Tag applied to ${player.name} ($${tagSalary}M fully guaranteed for 1 year).`);
   };
 
-  // STAGE 2: Free agency signing
-  const handleSignFreeAgent = (fa: Player) => {
-    if (availableCap < fa.contract.salaryPerYear) {
-      alert(`Insufficient cap space! ${fa.name} demands $${fa.contract.salaryPerYear.toFixed(1)}M/year.`);
-      return;
-    }
-
-    const signedPlayer: Player = {
-      ...fa,
-      depthChartOrder: 1,
-      morale: 95,
-      stamina: 95,
-    };
-
-    setRoster(prev => [signedPlayer, ...prev]);
-    setFreeAgents(prev => prev.filter(p => p.id !== fa.id));
-    setAvailableCap(prev => Math.max(0, Math.round((prev - fa.contract.salaryPerYear) * 10) / 10));
-    confetti({ particleCount: 75, spread: 70 });
-    alert(`OFFICIAL SIGNING: ${fa.name} (${fa.position}, ${fa.overall} OVR) has signed with the ${userTeam.name}!`);
+  // STAGE 2: Competitive Free Agency signings handler
+  const handleUserSignedFreeAgents = (signedPlayers: Player[], totalYear1CapHit: number) => {
+    setRoster(prev => {
+      const existingIds = new Set(prev.map(p => p.id));
+      const existingNames = new Set(prev.map(p => p.name.trim().toLowerCase()));
+      const additions = signedPlayers.filter(
+        p => !existingIds.has(p.id) && !existingNames.has(p.name.trim().toLowerCase())
+      );
+      return [...additions, ...prev];
+    });
+    setAvailableCap(prev => Math.max(0, Math.round((prev - totalYear1CapHit) * 10) / 10));
   };
 
   // STAGE 3: Live NFL Draft Event handlers
@@ -540,117 +532,24 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
         </div>
       )}
 
-      {/* STAGE 2: FREE AGENCY OPEN MARKET */}
-      {currentStage === 'freeAgency' && (
-        <div className="space-y-4">
-          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-5 shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-extrabold text-[#14171A] flex items-center gap-2">
-                <DollarSign className="w-5 h-5 text-[#15803D]" />
-                <span>NFL Free Agency Open Market</span>
-              </h3>
-              <p className="text-xs text-[#4E565E] mt-0.5">
-                Target premier veteran free agents to fill team needs and upgrade athletic versatility (including high-end pass-catching tight ends).
-              </p>
-            </div>
-            <div className="text-xs font-bold text-[#15803D] bg-[#15803D]/8 border border-[#15803D]/50 px-3 py-1.5 rounded-[2px]">
-              Available Cap: ${availableCap.toFixed(1)}M
-            </div>
-          </div>
-
-          {/* Position Filter Bar */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {['ALL', 'TE', 'WR', 'RB', 'FB', 'QB', 'OL', 'DEF'].map(pos => (
-              <button
-                key={pos}
-                onClick={() => setFaPositionFilter(pos)}
-                className={`px-3 py-1.5 rounded-[2px] text-xs font-black transition-all cursor-pointer ${
-                  faPositionFilter === pos
-                    ? 'bg-blue-600 text-[#FAFBF9] shadow-md shadow-blue-600/30'
-                    : 'bg-[#FAFBF9] border border-[#1C2127] text-[#4E565E] hover:bg-[#F2F4F0] hover:text-[#FAFBF9]'
-                }`}
-              >
-                {pos === 'TE' ? 'Tight Ends (TE)' : pos === 'DEF' ? 'Defense (DEF)' : pos === 'OL' ? 'Offensive Line (OL)' : pos}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {filteredFreeAgents.map(fa => (
-              <div key={fa.id} className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 space-y-3 shadow-[3px_3px_0_rgba(20,23,26,0.07)] hover:border-[#C8D0C5] transition-all">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-lg bg-[#1D4ED8]/10 border border-[#1D4ED8]/50 flex items-center justify-center font-black text-xs text-[#1D4ED8]">
-                      {fa.position}
-                    </span>
-                    <div>
-                      <h4 className="font-extrabold text-sm text-[#14171A]">{fa.name}</h4>
-                      <div className="text-[10px] text-[#4E565E]">
-                        {formatHeight(fa.heightInches)}, {fa.weightLbs} lbs • Age {fa.age} • {fa.college}
-                      </div>
-                      <div className="text-[10px] text-[#1D4ED8] font-semibold mt-0.5">
-                        {fa.attributes.speed} SPD • {fa.attributes.strength} STR • {fa.attributes.agility} AGI
-                        {['WR', 'TE'].includes(fa.position) ? ` • ${fa.attributes.routeRunning} RTE / ${fa.attributes.catching} CTH` : ''}
-                        {fa.position === 'RB' ? ` • ${fa.attributes.breakTackle} BTK` : ''}
-                        {fa.position === 'QB' ? ` • ${fa.attributes.throwPower} THP / ${fa.attributes.throwAccuracy} THA` : ''}
-                        {['OT', 'OG', 'C'].includes(fa.position) ? ` • ${fa.attributes.passBlock} PBK / ${fa.attributes.runBlock} RBK` : ''}
-                        {['EDGE', 'DT'].includes(fa.position) ? ` • ${fa.attributes.passRush} PMV / ${fa.attributes.blockShedding} BSH` : ''}
-                        {['CB', 'FS', 'SS', 'LB'].includes(fa.position) ? ` • ${fa.attributes.manCoverage} MCV / ${fa.attributes.zoneCoverage} ZCV` : ''}
-                      </div>
-                    </div>
-                  </div>
-                  <span className={`text-sm font-black px-2.5 py-0.5 rounded ${
-                    fa.overall >= 88 ? 'bg-amber-500/20 text-[#B45309] border border-amber-500/40' :
-                    fa.overall >= 82 ? 'bg-emerald-500/20 text-[#15803D] border border-emerald-500/40' :
-                    'bg-[#F2F4F0] text-[#14171A]'
-                  }`}>
-                    {fa.overall} OVR
-                  </span>
-                </div>
-
-                <div className="bg-[#F2F4F0] p-2.5 rounded-[2px] border border-[#C8D0C5] flex items-center justify-between text-xs">
-                  <div>
-                    <span className="text-[10px] text-[#4E565E] block">Demanded Salary:</span>
-                    <strong className="text-[#15803D] font-extrabold">${fa.contract.salaryPerYear.toFixed(1)}M / yr</strong>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] text-[#4E565E] block">Contract Length:</span>
-                    <strong className="text-[#14171A] font-bold">{fa.contract.yearsRemaining} Years</strong>
-                  </div>
-                </div>
-
-                <button
-                  onClick={() => handleSignFreeAgent(fa)}
-                  disabled={availableCap < fa.contract.salaryPerYear}
-                  className={`w-full font-black text-xs py-2.5 rounded-[2px] transition-all shadow flex items-center justify-center gap-1.5 ${
-                    availableCap >= fa.contract.salaryPerYear
-                      ? 'bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] cursor-pointer hover:scale-[1.02]'
-                      : 'bg-[#F2F4F0] text-[#737D87] border border-[#C8D0C5] cursor-not-allowed'
-                  }`}
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Submit Contract Offer & Sign</span>
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {/* Stage 2 Navigation */}
-          <div className="flex justify-between items-center pt-3 border-t border-[#1C2127]/35">
-            <button
-              onClick={() => setCurrentStage('resign')}
-              className="bg-[#F2F4F0] hover:bg-[#E7EBE4] text-[#14171A] font-bold text-xs px-4 py-2.5 rounded-[2px] transition-colors cursor-pointer"
-            >
-              ← Back: Re-Signings
-            </button>
-            <button
-              onClick={() => setCurrentStage('draft')}
-              className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] font-extrabold text-xs px-5 py-2.5 rounded-[2px] transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
-            >
-              <span>Next: Rookie Draft</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
+      {/* STAGE 2: MADDEN-STYLE 3-STAGE COMPETITIVE FREE AGENCY */}
+      {hasEnteredFreeAgency && (
+        <div className={currentStage === 'freeAgency' ? 'block' : 'hidden'}>
+          <FreeAgencyEventView
+            userTeam={{ ...userTeam, roster, capInfo: { ...userTeam.capInfo, availableCap } }}
+            allTeams={allTeams.map(t =>
+              t.id === userTeam.id
+                ? { ...t, roster, capInfo: { ...t.capInfo, availableCap } }
+                : t
+            )}
+            coach={coach}
+            availableCap={availableCap}
+            existingFreeAgents={existingFreeAgents}
+            onUserSignedPlayers={handleUserSignedFreeAgents}
+            onCommitFreeAgencyResults={(payload) => onCommitFreeAgencyResults?.(payload)}
+            onBackToResign={() => setCurrentStage('resign')}
+            onProceedToDraft={() => setCurrentStage('draft')}
+          />
         </div>
       )}
 

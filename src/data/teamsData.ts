@@ -265,7 +265,9 @@ export function buildMadden27FreeAgents(): Player[] {
     }
   }
 
-  const realFAs = MADDEN_27_FREE_AGENTS.map(hydrateMaddenRecord);
+  const realFAs = MADDEN_27_FREE_AGENTS
+    .map(hydrateMaddenRecord)
+    .filter(p => !rosteredNames.has(p.name.toLowerCase()));
 
   // Add notable veteran free agents ONLY if they are not already on any active 53-man roster
   const veteranPool: Player[] = [

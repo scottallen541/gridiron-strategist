@@ -28,6 +28,7 @@ import {
   applyOffseasonPlayerAgingAndDevelopment,
 } from './engine/progressionEngine';
 import { LiveDraftSlot } from './engine/liveDraftEngine';
+import { deduplicateFreeAgents } from './engine/freeAgencyEngine';
 import {
   CareerSaveMetadata,
   CareerSnapshot,
@@ -61,6 +62,7 @@ import { CareerOnboardingView, InitialSchemeChoice } from './components/CareerOn
 import { HomeScreenView } from './components/HomeScreenView';
 import { OffseasonHubView, OffseasonStage } from './components/OffseasonHubView';
 import { CompletedDraftRookieEntry } from './components/LiveDraftEventView';
+import { FreeAgencyCommitPayload } from './components/FreeAgencyEventView';
 import { SeasonRecapView } from './components/SeasonRecapView';
 import {
   BatchSimSummary,
@@ -644,6 +646,63 @@ export const App: React.FC = () => {
     [activeDraftYear, allTeams, pushLeagueNews, seasonYear, userTeam.id, userTeam.name]
   );
 
+  // Commit competitive Off-Season Free Agency results across all 32 teams with strict duplicate prevention
+  const handleCommitFreeAgencyResults = useCallback(
+    (payload: FreeAgencyCommitPayload) => {
+      setAllTeams(prev => {
+        const updated = prev.map(t => {
+          if (t.id === userTeam.id) return t; // userTeam roster is committed via OffseasonHubView
+          const depSet = new Set(payload.departedByTeamId[t.id] || []);
+          const keptRoster = t.roster.filter(p => !depSet.has(p.id));
+          const additions = payload.aiSignedByTeamId[t.id] || [];
+          const existingIds = new Set(keptRoster.map(p => p.id));
+          const existingNames = new Set(keptRoster.map(p => p.name.trim().toLowerCase()));
+          const uniqueAdditions = additions.filter(
+            p => !existingIds.has(p.id) && !existingNames.has(p.name.trim().toLowerCase())
+          );
+          const nextRoster = [...keptRoster, ...uniqueAdditions];
+          const payroll = nextRoster.reduce((sum, p) => sum + p.contract.salaryPerYear, 0);
+          return {
+            ...t,
+            roster: nextRoster,
+            capInfo: {
+              ...t.capInfo,
+              totalPayroll: Math.round(payroll * 10) / 10,
+              availableCap: Math.max(0, Math.round((t.capInfo.salaryCap - payroll) * 10) / 10),
+            },
+          };
+        });
+
+        // Update unsigned Free Agent pool strictly deduplicated against all 32 rosters (including user signings)
+        const userSignedNames = new Set(payload.userSignedPlayers.map(p => p.name.trim().toLowerCase()));
+        const userSignedIds = new Set(payload.userSignedPlayers.map(p => p.id));
+        const cleanRemaining = deduplicateFreeAgents(payload.remainingUnsignedFreeAgents, updated).filter(
+          p => !userSignedIds.has(p.id) && !userSignedNames.has(p.name.trim().toLowerCase())
+        );
+        setFreeAgents(cleanRemaining);
+        return updated;
+      });
+
+      // Publish top Free Agency signing headline to League News
+      const topUserSigning = [...payload.userSignedPlayers].sort((a, b) => b.overall - a.overall)[0];
+      if (topUserSigning) {
+        pushLeagueNews([
+          createNewsItem({
+            seasonYear,
+            week: 18,
+            category: 'transaction',
+            badge: 'FREE AGENCY',
+            headline: `${userTeam.name} Land ${topUserSigning.name} (${topUserSigning.position}, ${topUserSigning.overall} OVR)`,
+            summary: `${topUserSigning.name} agreed to a ${topUserSigning.contract.yearsRemaining}-year, $${topUserSigning.contract.totalValue.toFixed(1)}M deal in competitive Free Agency.`,
+            teamIds: [userTeam.id],
+            playerName: topUserSigning.name,
+          }),
+        ]);
+      }
+    },
+    [pushLeagueNews, seasonYear, userTeam.id, userTeam.name]
+  );
+
   // Offseason completion & New Season Rollover
   const handleCompleteOffseason = (
     nextYearTeam: Team,
@@ -985,7 +1044,7 @@ export const App: React.FC = () => {
       setDraftClasses(snap.draftClasses || buildInitialDraftClasses());
       setFavoriteProspectIds(Array.isArray(snap.favoriteProspectIds) ? snap.favoriteProspectIds : []);
       setAllPicks(snap.allPicks || generateInitialDraftPicks(snap.allTeams.map((t) => t.id), (snap.seasonYear || 2026) + 1));
-      setFreeAgents(snap.freeAgents || buildMadden27FreeAgents());
+      setFreeAgents(deduplicateFreeAgents(snap.freeAgents || buildMadden27FreeAgents(), hydratedTeams));
       setSchedule(snap.schedule);
       setGameplan(snap.gameplan);
       setCompletedWeekResults(snap.completedWeekResults || {});
@@ -1383,7 +1442,7 @@ export const App: React.FC = () => {
         {activeTab === 'roster' && (
           <RosterView
             team={userTeam}
-            freeAgents={freeAgents}
+            freeAgents={deduplicateFreeAgents(freeAgents, allTeams)}
             gameplan={gameplan}
             coach={coach}
             currentWeek={currentWeek}
@@ -1575,6 +1634,7 @@ export const App: React.FC = () => {
             coach={coach}
             allPicks={allPicks}
             draftProspects={prospects}
+            existingFreeAgents={deduplicateFreeAgents(freeAgents, allTeams)}
             currentSeasonYear={seasonYear}
             activeDraftYear={activeDraftYear}
             seasonPhase={seasonPhase}
@@ -1587,6 +1647,7 @@ export const App: React.FC = () => {
             onUpdateUserTeam={(updatedTeam) => {
               setAllTeams(prev => prev.map(t => t.id === updatedTeam.id ? updatedTeam : t));
             }}
+            onCommitFreeAgencyResults={handleCommitFreeAgencyResults}
             onCommitDraftResults={handleCommitLiveDraftResults}
             onReturnToHub={() => setActiveTab('dashboard')}
             onOpenDraftBoard={() => setActiveTab('draft')}
