@@ -57,6 +57,7 @@ export interface CareerSnapshot {
   coach: CoachProfile;
   prospects: DraftProspect[];
   draftClasses?: Record<number, DraftClassInfo>;
+  favoriteProspectIds?: string[];
   allPicks: DraftPick[];
   freeAgents: Player[];
   schedule: ScheduledGame[];

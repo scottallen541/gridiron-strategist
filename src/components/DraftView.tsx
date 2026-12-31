@@ -14,7 +14,6 @@ import {
   GraduationCap,
   Search,
   Activity,
-  Award,
   SlidersHorizontal,
   RotateCcw,
   X,
@@ -23,25 +22,36 @@ import {
   Minus,
   Plus,
   Lock,
+  Star,
+  ArrowRight,
 } from 'lucide-react';
+import { SeasonPhase } from '../engine/seasonRecapEngine';
 
 interface DraftViewProps {
   draftClasses: Record<number, DraftClassInfo>;
   activeDraftYear: number;
   scoutingPoints: number;
   coach: CoachProfile;
+  seasonPhase?: SeasonPhase;
+  currentWeek?: number;
+  favoriteProspectIds: string[];
+  onToggleFavoriteProspect: (prospectId: string) => void;
   onScoutProspect: (draftYear: number, prospectId: string, cost: number) => void;
-  onDraftPlayer: (prospect: DraftProspect) => void;
   onUpdateProspect: (draftYear: number, updatedProspect: DraftProspect) => void;
+  onEnterLiveDraft?: () => void;
 }
 
 export const DraftView: React.FC<DraftViewProps> = ({
   draftClasses,
   activeDraftYear,
   scoutingPoints,
+  seasonPhase = 'regular',
+  currentWeek = 1,
+  favoriteProspectIds,
+  onToggleFavoriteProspect,
   onScoutProspect,
-  onDraftPlayer,
   onUpdateProspect,
+  onEnterLiveDraft,
 }) => {
   const sortedYears = useMemo(
     () => Object.keys(draftClasses).map(Number).sort((a, b) => a - b),
@@ -52,6 +62,7 @@ export const DraftView: React.FC<DraftViewProps> = ({
     draftClasses[activeDraftYear] ? activeDraftYear : sortedYears[0] || 2027
   );
   const [filterPos, setFilterPos] = useState<string>('All');
+  const [onlyFavorites, setOnlyFavorites] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedProspectId, setSelectedProspectId] = useState<string | null>(null);
 
@@ -61,18 +72,26 @@ export const DraftView: React.FC<DraftViewProps> = ({
   const [draftPot, setDraftPot] = useState<number>(80);
   const [showSecondaryRatings, setShowSecondaryRatings] = useState<boolean>(false);
 
+  const favoriteSet = useMemo(() => new Set(favoriteProspectIds), [favoriteProspectIds]);
   const currentClass: DraftClassInfo | undefined = draftClasses[selectedYear] || draftClasses[sortedYears[0]];
   const prospects = currentClass?.prospects || [];
   const isUpcomingClass = selectedYear === activeDraftYear;
+  const isDraftEventOpen = seasonPhase === 'offseason';
+
+  const favoritesInClassCount = useMemo(
+    () => prospects.filter((p) => favoriteSet.has(p.id)).length,
+    [prospects, favoriteSet]
+  );
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return prospects.filter((p) => {
+      if (onlyFavorites && !favoriteSet.has(p.id)) return false;
       if (filterPos !== 'All' && p.position !== filterPos) return false;
       if (q && !p.name.toLowerCase().includes(q) && !p.college.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [prospects, filterPos, searchQuery]);
+  }, [prospects, onlyFavorites, favoriteSet, filterPos, searchQuery]);
 
   // Keep selectedProspect synced with latest updates from draftClasses
   const selectedProspect = useMemo(() => {
@@ -235,24 +254,95 @@ export const DraftView: React.FC<DraftViewProps> = ({
           </span>
           <h2 className="font-display text-3xl font-bold text-[#14171A] flex items-center gap-2.5 leading-none mt-0.5">
             <GraduationCap className="w-6 h-6 text-[#C81E35]" />
-            <span>NFL ROOKIE DRAFT &amp; SCOUTING BOARD</span>
+            <span>NFL DRAFT SCOUTING &amp; BIG BOARD</span>
           </h2>
           <p className="text-xs text-[#4E565E] mt-1">
-            5 unique draft classes built from public big boards &amp; national recruiting rankings. Edit any prospect&apos;s skill ratings within ±{MAX_PROSPECT_RATING_DELTA} points.
+            Scout prospects, edit skill ratings (±{MAX_PROSPECT_RATING_DELTA} max), and ★ star favorites to build your Draft Day watchlist. Picking unlocks during the live Off-Season NFL Draft Event.
           </p>
         </div>
 
-        {/* Scouting Points Pool */}
-        <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] px-4 py-2 flex items-center gap-3">
-          <div className="w-8 h-8 rounded-[2px] bg-[#14171A] text-[#FAFBF9] flex items-center justify-center">
-            <Search className="w-4 h-4" />
-          </div>
-          <div>
-            <div className="font-tech text-[10px] uppercase font-bold text-[#4E565E]">Scouting Budget</div>
-            <div className="font-display text-xl font-bold text-[#C81E35] leading-none">{scoutingPoints} PTS</div>
+        {/* Favorites + Scouting Points Pool */}
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setOnlyFavorites((v) => !v)}
+            className={`border-[1.5px] rounded-[2px] px-3.5 py-2 flex items-center gap-2.5 transition-all cursor-pointer ${
+              onlyFavorites
+                ? 'bg-[#B45309] border-[#14171A] text-[#FAFBF9] shadow-[2px_2px_0_#14171A]'
+                : 'bg-[#F2F4F0] border-[#1C2127] text-[#14171A] hover:border-[#B45309]'
+            }`}
+            title="Toggle My Favorites Watchlist filter"
+          >
+            <div
+              className={`w-8 h-8 rounded-[2px] flex items-center justify-center ${
+                onlyFavorites ? 'bg-[#14171A] text-[#F59E0B]' : 'bg-[#B45309]/15 text-[#B45309]'
+              }`}
+            >
+              <Star className="w-4 h-4 fill-current" />
+            </div>
+            <div className="text-left">
+              <div className={`font-tech text-[10px] uppercase font-bold ${onlyFavorites ? 'text-[#FAFBF9]/85' : 'text-[#4E565E]'}`}>
+                {selectedYear} Favorites
+              </div>
+              <div className={`font-display text-xl font-bold leading-none ${onlyFavorites ? 'text-[#FAFBF9]' : 'text-[#B45309]'}`}>
+                {favoritesInClassCount} SAVED
+              </div>
+            </div>
+          </button>
+
+          <div className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] px-4 py-2 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-[2px] bg-[#14171A] text-[#FAFBF9] flex items-center justify-center">
+              <Search className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="font-tech text-[10px] uppercase font-bold text-[#4E565E]">Scouting Budget</div>
+              <div className="font-display text-xl font-bold text-[#C81E35] leading-none">{scoutingPoints} PTS</div>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Draft Phase Banner */}
+      {isUpcomingClass && (
+        <div
+          className={`draft-panel px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-l-4 ${
+            isDraftEventOpen ? 'border-l-[#15803D] bg-[#15803D]/5' : 'border-l-[#C81E35]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 text-xs">
+            {isDraftEventOpen ? (
+              <GraduationCap className="w-4 h-4 text-[#15803D] shrink-0" />
+            ) : (
+              <Lock className="w-4 h-4 text-[#C81E35] shrink-0" />
+            )}
+            <div>
+              <span className="font-heading font-bold uppercase tracking-wider text-[#14171A]">
+                {isDraftEventOpen
+                  ? `THE ${activeDraftYear} NFL DRAFT EVENT IS LIVE IN THE OFF-SEASON HUB!`
+                  : `${activeDraftYear} NFL DRAFT LOCKED — PRE-DRAFT SCOUTING PHASE`}
+              </span>
+              <span className="text-[#4E565E] ml-2">
+                {isDraftEventOpen
+                  ? 'Enter the Live War Room to make picks on the clock, field trade-down offers, and draft off your Favorites list.'
+                  : seasonPhase === 'regular'
+                    ? `Currently Week ${currentWeek} of 18. Scout prospects, edit ratings, and ★ favorite targets now — drafting unlocks in the Off-Season.`
+                    : 'Season playoffs / recap in progress. Drafting unlocks in Off-Season Stage 3: Live NFL Draft Event.'}
+              </span>
+            </div>
+          </div>
+
+          {isDraftEventOpen && onEnterLiveDraft && (
+            <button
+              type="button"
+              onClick={onEnterLiveDraft}
+              className="bg-[#15803D] hover:bg-[#166534] text-[#FAFBF9] font-heading uppercase tracking-wider font-bold text-xs px-4 py-2 rounded-[2px] flex items-center gap-1.5 cursor-pointer shadow-[2px_2px_0_#14171A]"
+            >
+              <span>Enter Live Draft Room</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 5-Year Draft Class Switcher */}
       <div className="draft-panel p-3.5 space-y-3">
@@ -264,6 +354,7 @@ export const DraftView: React.FC<DraftViewProps> = ({
           {currentClass && (
             <span className="font-tech text-[10px] text-[#4E565E]">
               {currentClass.sourceBasis} • <strong>{prospects.length}</strong> Prospects
+              {favoritesInClassCount > 0 ? ` • ★ ${favoritesInClassCount} Favorited` : ''}
               {editedCountInClass > 0 ? ` • ${editedCountInClass} Customized` : ''}
             </span>
           )}
@@ -275,6 +366,7 @@ export const DraftView: React.FC<DraftViewProps> = ({
             const isSelected = yr === selectedYear;
             const isActive = yr === activeDraftYear;
             const editedInYr = cls.prospects.filter((p) => p.isUserEdited).length;
+            const favsInYr = cls.prospects.filter((p) => favoriteSet.has(p.id)).length;
             return (
               <button
                 key={yr}
@@ -306,7 +398,9 @@ export const DraftView: React.FC<DraftViewProps> = ({
                   )}
                 </div>
                 <div className={`font-tech text-[10px] mt-1 truncate ${isSelected ? 'text-[#C8D0C5]' : 'text-[#4E565E]'}`}>
-                  {cls.prospects.length} Prospects{editedInYr > 0 ? ` • ${editedInYr} Ed.` : ''}
+                  {cls.prospects.length} Prospects
+                  {favsInYr > 0 ? ` • ★${favsInYr}` : ''}
+                  {editedInYr > 0 ? ` • ${editedInYr} Ed.` : ''}
                 </div>
               </button>
             );
@@ -314,10 +408,25 @@ export const DraftView: React.FC<DraftViewProps> = ({
         </div>
       </div>
 
-      {/* Position Filter & Search */}
+      {/* Position Filter, Favorites Toggle & Search */}
       <div className="draft-panel p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {['All', 'QB', 'RB', 'WR', 'TE', 'OT', 'OG', 'C', 'EDGE', 'DT', 'LB', 'CB', 'FS', 'SS'].map((pos) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOnlyFavorites((v) => !v)}
+            className={`px-2.5 py-1 rounded-[2px] font-tech text-xs font-bold border transition-all cursor-pointer flex items-center gap-1 ${
+              onlyFavorites
+                ? 'bg-[#B45309] border-[#14171A] text-[#FAFBF9]'
+                : 'bg-[#FAFBF9] border-[#B45309]/60 text-[#B45309] hover:bg-[#B45309]/10'
+            }`}
+          >
+            <Star className={`w-3 h-3 ${onlyFavorites ? 'fill-current' : ''}`} />
+            <span>Favorites ({favoritesInClassCount})</span>
+          </button>
+
+          <span className="w-[1px] h-5 bg-[#C8D0C5] mx-0.5" />
+
+          {['All', 'QB', 'RB', 'FB', 'WR', 'TE', 'OT', 'OG', 'C', 'EDGE', 'DT', 'LB', 'CB', 'FS', 'SS'].map((pos) => (
             <button
               type="button"
               key={pos}
@@ -353,28 +462,51 @@ export const DraftView: React.FC<DraftViewProps> = ({
             <table className="w-full text-left text-xs">
               <thead className="bg-[#E7EBE4] text-[#4E565E] font-bold uppercase tracking-wider text-[11px] border-b border-[#1C2127] sticky top-0 z-10">
                 <tr>
-                  <th className="py-3 px-3 text-center">Rk</th>
+                  <th className="py-3 px-2 text-center w-9" title="Favorite Watchlist">★</th>
+                  <th className="py-3 px-2.5 text-center">Rk</th>
                   <th className="py-3 px-3">Prospect</th>
-                  <th className="py-3 px-3">Pos</th>
+                  <th className="py-3 px-2.5">Pos</th>
                   <th className="py-3 px-3">School</th>
-                  <th className="py-3 px-3">Proj.</th>
-                  <th className="py-3 px-3 text-center">40-Time</th>
-                  <th className="py-3 px-3 text-center">Scout</th>
-                  <th className="py-3 px-3 text-center">Grade</th>
+                  <th className="py-3 px-2.5">Proj.</th>
+                  <th className="py-3 px-2.5 text-center">40-Time</th>
+                  <th className="py-3 px-2.5 text-center">Scout</th>
+                  <th className="py-3 px-2.5 text-center">Grade</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#C8D0C5]">
                 {filtered.map((prospect) => {
                   const isSelected = selectedProspect?.id === prospect.id;
+                  const isFav = favoriteSet.has(prospect.id);
                   return (
                     <tr
                       key={prospect.id}
                       onClick={() => setSelectedProspectId(prospect.id)}
                       className={`cursor-pointer transition-colors ${
-                        isSelected ? 'bg-[#F2F4F0] border-l-4 border-[#C81E35]' : 'hover:bg-[#F2F4F0]'
+                        isSelected
+                          ? 'bg-[#F2F4F0] border-l-4 border-[#C81E35]'
+                          : isFav
+                            ? 'bg-[#B45309]/[0.04] hover:bg-[#F2F4F0]'
+                            : 'hover:bg-[#F2F4F0]'
                       }`}
                     >
-                      <td className="py-2.5 px-3 text-center font-tech font-bold text-[#4E565E]">
+                      <td className="py-2.5 px-2 text-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFavoriteProspect(prospect.id);
+                          }}
+                          title={isFav ? 'Remove from Favorites' : 'Add to Pre-Draft Favorites'}
+                          className={`p-1 rounded-[2px] transition-colors cursor-pointer ${
+                            isFav
+                              ? 'text-[#B45309] hover:text-[#92400E]'
+                              : 'text-[#C8D0C5] hover:text-[#B45309]'
+                          }`}
+                        >
+                          <Star className={`w-4 h-4 ${isFav ? 'fill-current' : ''}`} />
+                        </button>
+                      </td>
+                      <td className="py-2.5 px-2.5 text-center font-tech font-bold text-[#4E565E]">
                         #{prospect.bigBoardRank}
                       </td>
                       <td className="py-2.5 px-3 font-bold text-[#14171A]">
@@ -390,13 +522,13 @@ export const DraftView: React.FC<DraftViewProps> = ({
                           {prospect.height}, {prospect.weight} lbs
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 font-black text-[#1D4ED8]">{prospect.position}</td>
+                      <td className="py-2.5 px-2.5 font-black text-[#1D4ED8]">{prospect.position}</td>
                       <td className="py-2.5 px-3 text-[#14171A]">{prospect.college}</td>
-                      <td className="py-2.5 px-3 font-bold text-[#14171A] text-[11px]">{prospect.projectedPickRange}</td>
-                      <td className="py-2.5 px-3 text-center font-tech font-bold text-[#B45309]">
+                      <td className="py-2.5 px-2.5 font-bold text-[#14171A] text-[11px]">{prospect.projectedPickRange}</td>
+                      <td className="py-2.5 px-2.5 text-center font-tech font-bold text-[#B45309]">
                         {prospect.combine.fortyYardDash.toFixed(2)}s
                       </td>
-                      <td className="py-2.5 px-3 text-center">
+                      <td className="py-2.5 px-2.5 text-center">
                         <span
                           className={`px-2 py-0.5 rounded-[2px] text-[10px] font-black ${
                             prospect.scoutedTier === 3
@@ -411,7 +543,7 @@ export const DraftView: React.FC<DraftViewProps> = ({
                           T{prospect.scoutedTier}/3
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 text-center">
+                      <td className="py-2.5 px-2.5 text-center">
                         <span className="font-black text-sm text-[#14171A]">
                           {prospect.scoutedTier >= 3 ? prospect.scoutedOverallGrade : '?'}
                         </span>
@@ -421,8 +553,10 @@ export const DraftView: React.FC<DraftViewProps> = ({
                 })}
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-8 text-center font-tech text-xs text-[#4E565E]">
-                      No prospects match your filter in the {selectedYear} Draft Class.
+                    <td colSpan={9} className="py-8 text-center font-tech text-xs text-[#4E565E]">
+                      {onlyFavorites
+                        ? `No favorited prospects yet in the ${selectedYear} Draft Class. Click the ★ icon next to any prospect to add them to your Draft Day board.`
+                        : `No prospects match your filter in the ${selectedYear} Draft Class.`}
                     </td>
                   </tr>
                 )}
@@ -556,6 +690,23 @@ export const DraftView: React.FC<DraftViewProps> = ({
               <div className="space-y-2 pt-1">
                 <button
                   type="button"
+                  onClick={() => onToggleFavoriteProspect(selectedProspect.id)}
+                  className={`w-full border-[1.5px] font-heading uppercase tracking-wider font-bold text-xs py-2.5 rounded-[2px] transition-colors cursor-pointer flex items-center justify-center gap-2 ${
+                    favoriteSet.has(selectedProspect.id)
+                      ? 'bg-[#B45309] hover:bg-[#92400E] text-[#FAFBF9] border-[#14171A] shadow-[2px_2px_0_#14171A]'
+                      : 'bg-[#FAFBF9] hover:bg-[#B45309]/10 text-[#B45309] border-[#B45309]'
+                  }`}
+                >
+                  <Star className={`w-3.5 h-3.5 ${favoriteSet.has(selectedProspect.id) ? 'fill-current' : ''}`} />
+                  <span>
+                    {favoriteSet.has(selectedProspect.id)
+                      ? 'On My Draft Favorites Board (Click to Remove)'
+                      : 'Add Prospect to Draft Favorites'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => openEditor(selectedProspect)}
                   className="w-full bg-[#FAFBF9] hover:bg-[#14171A] hover:text-[#FAFBF9] text-[#14171A] border-[1.5px] border-[#1C2127] font-heading uppercase tracking-wider font-bold text-xs py-2.5 rounded-[2px] transition-colors cursor-pointer flex items-center justify-center gap-2"
                 >
@@ -567,7 +718,7 @@ export const DraftView: React.FC<DraftViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handleScoutClick(selectedProspect)}
-                    className="w-full bg-[#B45309] hover:bg-[#92400E] text-[#FAFBF9] font-heading uppercase tracking-wider font-bold text-xs py-2.5 rounded-[2px] transition-colors cursor-pointer flex items-center justify-center gap-2"
+                    className="w-full bg-[#1D4ED8] hover:bg-[#1E40AF] text-[#FAFBF9] font-heading uppercase tracking-wider font-bold text-xs py-2.5 rounded-[2px] transition-colors cursor-pointer flex items-center justify-center gap-2"
                   >
                     <Search className="w-3.5 h-3.5" />
                     <span>
@@ -577,19 +728,26 @@ export const DraftView: React.FC<DraftViewProps> = ({
                   </button>
                 )}
 
-                {isUpcomingClass ? (
+                {isUpcomingClass && isDraftEventOpen && onEnterLiveDraft ? (
                   <button
                     type="button"
-                    onClick={() => onDraftPlayer(selectedProspect)}
-                    className="w-full bg-[#1D4ED8] hover:bg-[#1E40AF] text-[#FAFBF9] font-heading uppercase tracking-wider font-bold text-xs py-2.5 rounded-[2px] transition-colors cursor-pointer flex items-center justify-center gap-2"
+                    onClick={onEnterLiveDraft}
+                    className="w-full bg-[#15803D] hover:bg-[#166534] text-[#FAFBF9] font-heading uppercase tracking-wider font-bold text-xs py-2.5 rounded-[2px] transition-colors cursor-pointer flex items-center justify-center gap-2 shadow-[2px_2px_0_#14171A]"
                   >
-                    <Award className="w-4 h-4" />
-                    <span>Draft &amp; Sign Prospect ({activeDraftYear} Class)</span>
+                    <GraduationCap className="w-4 h-4" />
+                    <span>Enter Live {activeDraftYear} NFL Draft Event</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 ) : (
-                  <div className="w-full bg-[#E7EBE4] border border-[#C8D0C5] text-[#4E565E] font-tech text-[10px] font-bold uppercase py-2.5 px-3 rounded-[2px] flex items-center justify-center gap-1.5 text-center">
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <span>Eligible in {selectedYear} Draft (View &amp; Edit Ratings Now)</span>
+                  <div className="w-full bg-[#E7EBE4] border border-[#C8D0C5] text-[#4E565E] font-tech text-[10px] font-bold uppercase py-2.5 px-3 rounded-[2px] flex items-center justify-center gap-1.5 text-center leading-snug">
+                    <Lock className="w-3.5 h-3.5 shrink-0 text-[#C81E35]" />
+                    <span>
+                      {isUpcomingClass
+                        ? `Draft Locked Until Off-Season (${
+                            seasonPhase === 'regular' ? `Week ${currentWeek} / 18` : 'Postseason'
+                          })`
+                        : `Eligible in ${selectedYear} Draft — Scout, Edit & ★ Favorite Now`}
+                    </span>
                   </div>
                 )}
               </div>

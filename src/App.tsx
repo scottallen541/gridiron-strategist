@@ -26,9 +26,8 @@ import { generateScoutingReport } from './engine/scoutingEngine';
 import { SimResult, HalftimeState } from './engine/simulationEngine';
 import {
   applyOffseasonPlayerAgingAndDevelopment,
-  calculateXpToNextUpgrade,
-  deriveDevTrait,
 } from './engine/progressionEngine';
+import { LiveDraftSlot } from './engine/liveDraftEngine';
 import {
   CareerSaveMetadata,
   CareerSnapshot,
@@ -60,7 +59,8 @@ import { LeagueHubView } from './components/LeagueHubView';
 import { CoachTreeView } from './components/CoachTreeView';
 import { CareerOnboardingView, InitialSchemeChoice } from './components/CareerOnboardingView';
 import { HomeScreenView } from './components/HomeScreenView';
-import { OffseasonHubView } from './components/OffseasonHubView';
+import { OffseasonHubView, OffseasonStage } from './components/OffseasonHubView';
+import { CompletedDraftRookieEntry } from './components/LiveDraftEventView';
 import { SeasonRecapView } from './components/SeasonRecapView';
 import {
   BatchSimSummary,
@@ -137,6 +137,8 @@ export const App: React.FC = () => {
   const [draftClasses, setDraftClasses] = useState<Record<number, DraftClassInfo>>(() =>
     buildInitialDraftClasses()
   );
+  const [favoriteProspectIds, setFavoriteProspectIds] = useState<string[]>([]);
+  const [offseasonInitialStage, setOffseasonInitialStage] = useState<OffseasonStage>('resign');
   const activeDraftYear = seasonYear + 1;
   const prospects = draftClasses[activeDraftYear]?.prospects || [];
   const [allPicks, setAllPicks] = useState<DraftPick[]>(() =>
@@ -432,6 +434,7 @@ export const App: React.FC = () => {
       setCoach(updatedCoach);
       setSeasonRecap(updatedRecap);
     }
+    setOffseasonInitialStage('resign');
     setSeasonPhase('offseason');
     setActiveTab('offseason');
   };
@@ -543,85 +546,103 @@ export const App: React.FC = () => {
     });
   };
 
-  // Draft player from active upcoming class
-  const handleDraftPlayer = (prospect: DraftProspect) => {
-    alert(`Congratulations! You have drafted ${prospect.name} (${prospect.position}, ${prospect.overall} OVR)! Signed to a 4-year rookie contract.`);
-    const targetYear = prospect.draftYear || activeDraftYear;
-    setDraftClasses(prev => {
-      const cls = prev[targetYear];
-      if (!cls) return prev;
-      return {
-        ...prev,
-        [targetYear]: {
-          ...cls,
-          prospects: cls.prospects.filter(p => p.id !== prospect.id),
-        },
-      };
-    });
-    
-    // Add to user roster
-    const heightMatch = prospect.height?.match(/(\d+)'(\d+)/);
-    const heightInches = heightMatch ? parseInt(heightMatch[1], 10) * 12 + parseInt(heightMatch[2], 10) : 73;
-    const newPlayer = {
-      id: prospect.id,
-      name: prospect.name,
-      position: prospect.position,
-      age: prospect.age,
-      heightInches,
-      weightLbs: prospect.weight || 215,
-      overall: prospect.overall,
-      potential: prospect.potential,
-      depthChartOrder: 2,
-      morale: 95,
-      stamina: 92,
-      injuryStatus: 'Healthy' as const,
-      schemeFit: 'Scheme Fit' as const,
-      college: prospect.college,
-      contract: {
-        salaryPerYear: 3.5,
-        yearsRemaining: 4,
-        guaranteed: 8.0,
-        totalValue: 14.0,
-      },
-      attributes: prospect.attributes,
-      stats: {
-        gamesPlayed: 0,
-        passYards: 0,
-        passTDs: 0,
-        interceptionsThrown: 0,
-        rushAttempts: 0,
-        rushYards: 0,
-        rushTDs: 0,
-        receptions: 0,
-        targets: 0,
-        recYards: 0,
-        recTDs: 0,
-        tackles: 0,
-        sacks: 0,
-        interceptions: 0,
-        forcedFumbles: 0,
-        fgMade: 0,
-        fgAtt: 0,
-      },
-      devTrait: deriveDevTrait(prospect.overall, prospect.potential, prospect.age),
-      xp: 0,
-      xpToNextUpgrade: calculateXpToNextUpgrade(prospect.age, prospect.overall, prospect.potential),
-      upgradePoints: 0,
-      recentGains: [],
-    };
+  // Toggle a prospect on the user's Pre-Draft Favorites / Watchlist
+  const handleToggleFavoriteProspect = useCallback((prospectId: string) => {
+    setFavoriteProspectIds(prev =>
+      prev.includes(prospectId) ? prev.filter(id => id !== prospectId) : [...prev, prospectId]
+    );
+  }, []);
 
-    setAllTeams(prev =>
-      prev.map(t => {
-        if (t.id === userTeam.id) {
+  // Commit completed 7-round Live NFL Draft results:
+  // - AI teams receive their drafted rookies
+  // - Drafted prospects are removed from the active draft class & favorites list
+  // - League news publishes #1 overall & user Round 1 headlines
+  const handleCommitLiveDraftResults = useCallback(
+    (payload: {
+      userRookies: CompletedDraftRookieEntry[];
+      aiTeamRookies: Record<string, Player[]>;
+      draftedProspectIds: string[];
+      completedSlots: LiveDraftSlot[];
+    }) => {
+      const draftedIdSet = new Set(payload.draftedProspectIds);
+
+      setDraftClasses(prev => {
+        const cls = prev[activeDraftYear];
+        if (!cls) return prev;
+        return {
+          ...prev,
+          [activeDraftYear]: {
+            ...cls,
+            prospects: cls.prospects.filter(p => !draftedIdSet.has(p.id)),
+          },
+        };
+      });
+
+      setFavoriteProspectIds(prev => prev.filter(id => !draftedIdSet.has(id)));
+
+      // Append AI-drafted rookies to AI team rosters
+      setAllTeams(prev =>
+        prev.map(t => {
+          const added = payload.aiTeamRookies[t.id];
+          if (!added || added.length === 0) return t;
+          const existingIds = new Set(t.roster.map(p => p.id));
+          const uniqueAdded = added.filter(p => !existingIds.has(p.id));
+          if (uniqueAdded.length === 0) return t;
+          const newRoster = [...t.roster, ...uniqueAdded];
+          const payroll = newRoster.reduce((sum, p) => sum + p.contract.salaryPerYear, 0);
           return {
             ...t,
-            roster: [...t.roster, newPlayer],
+            roster: newRoster,
+            capInfo: {
+              ...t.capInfo,
+              totalPayroll: Math.round(payroll * 10) / 10,
+              availableCap: Math.max(0, Math.round((t.capInfo.salaryCap - payroll) * 10) / 10),
+            },
           };
-        }
-        return t;
-      })
-    );
-  };
+        })
+      );
+
+      // Post draft recap news items
+      const newsItems: LeagueNewsItem[] = [];
+      const firstOverall = payload.completedSlots.find(s => s.overallPick === 1 && s.isCompleted);
+      if (firstOverall && firstOverall.draftedPlayerName) {
+        const tm = allTeams.find(t => t.id === firstOverall.currentTeamId);
+        newsItems.push(
+          createNewsItem({
+            seasonYear,
+            week: 18,
+            category: 'headline',
+            badge: 'DRAFT #1',
+            headline: `${activeDraftYear} NFL Draft #1 Pick: ${tm?.name || 'NFL'} Select ${firstOverall.draftedPlayerName}`,
+            summary: `${firstOverall.draftedPlayerName} (${firstOverall.draftedPosition}, ${firstOverall.draftedCollege}) goes #1 overall in the ${activeDraftYear} NFL Draft at ${firstOverall.draftedOverall} OVR (${firstOverall.draftedDevTrait || 'Normal'} Dev).`,
+            teamIds: tm ? [tm.id] : [],
+            playerName: firstOverall.draftedPlayerName,
+          })
+        );
+      }
+
+      if (payload.userRookies.length > 0) {
+        const topRookie = payload.userRookies[0];
+        newsItems.push(
+          createNewsItem({
+            seasonYear,
+            week: 18,
+            category: 'transaction',
+            badge: 'DRAFT CLASS',
+            headline: `${userTeam.name} Complete ${activeDraftYear} Draft Class (${payload.userRookies.length} Rookies)`,
+            summary: `Headlined by Round ${topRookie.slot.round} (#${topRookie.slot.overallPick}) pick ${topRookie.player.name} (${topRookie.player.position}, ${topRookie.player.overall} OVR, ${topRookie.player.devTrait || 'Normal'} Dev — ${topRookie.slot.valueGrade}).`,
+            teamIds: [userTeam.id],
+            playerName: topRookie.player.name,
+          })
+        );
+      }
+
+      if (newsItems.length > 0) {
+        pushLeagueNews(newsItems);
+      }
+    },
+    [activeDraftYear, allTeams, pushLeagueNews, seasonYear, userTeam.id, userTeam.name]
+  );
 
   // Offseason completion & New Season Rollover
   const handleCompleteOffseason = (
@@ -810,6 +831,7 @@ export const App: React.FC = () => {
     coach,
     prospects,
     draftClasses,
+    favoriteProspectIds,
     allPicks,
     freeAgents,
     schedule,
@@ -831,6 +853,7 @@ export const App: React.FC = () => {
     coach,
     prospects,
     draftClasses,
+    favoriteProspectIds,
     allPicks,
     freeAgents,
     schedule,
@@ -960,6 +983,7 @@ export const App: React.FC = () => {
       setScoutingPoints(snap.scoutingPoints ?? 60);
       setCoach(snap.coach);
       setDraftClasses(snap.draftClasses || buildInitialDraftClasses());
+      setFavoriteProspectIds(Array.isArray(snap.favoriteProspectIds) ? snap.favoriteProspectIds : []);
       setAllPicks(snap.allPicks || generateInitialDraftPicks(snap.allTeams.map((t) => t.id), (snap.seasonYear || 2026) + 1));
       setFreeAgents(snap.freeAgents || buildMadden27FreeAgents());
       setSchedule(snap.schedule);
@@ -1155,6 +1179,7 @@ export const App: React.FC = () => {
       coach: newCoach,
       prospects: freshProspects,
       draftClasses: freshDraftClasses,
+      favoriteProspectIds: [],
       allPicks: freshPicks,
       freeAgents: freshFreeAgents,
       schedule: freshSchedule,
@@ -1180,6 +1205,8 @@ export const App: React.FC = () => {
     setWeekHalftimeStates({});
     setLeagueNews(initialNews);
     setDraftClasses(freshDraftClasses);
+    setFavoriteProspectIds([]);
+    setOffseasonInitialStage('resign');
     setAllPicks(freshPicks);
     setFreeAgents(freshFreeAgents);
     setScoutingPoints(60);
@@ -1493,9 +1520,16 @@ export const App: React.FC = () => {
             activeDraftYear={activeDraftYear}
             scoutingPoints={scoutingPoints}
             coach={coach}
+            seasonPhase={seasonPhase}
+            currentWeek={currentWeek}
+            favoriteProspectIds={favoriteProspectIds}
+            onToggleFavoriteProspect={handleToggleFavoriteProspect}
             onScoutProspect={handleScoutProspect}
-            onDraftPlayer={handleDraftPlayer}
             onUpdateProspect={handleUpdateProspect}
+            onEnterLiveDraft={() => {
+              setOffseasonInitialStage('draft');
+              setActiveTab('offseason');
+            }}
           />
         )}
 
@@ -1542,9 +1576,20 @@ export const App: React.FC = () => {
             allPicks={allPicks}
             draftProspects={prospects}
             currentSeasonYear={seasonYear}
+            activeDraftYear={activeDraftYear}
+            seasonPhase={seasonPhase}
+            currentWeek={currentWeek}
+            initialStage={offseasonInitialStage}
+            favoriteProspectIds={favoriteProspectIds}
+            onToggleFavoriteProspect={handleToggleFavoriteProspect}
+            championTeamId={playoffBracket?.championTeamId}
+            runnerUpTeamId={playoffBracket?.runnerUpTeamId}
             onUpdateUserTeam={(updatedTeam) => {
               setAllTeams(prev => prev.map(t => t.id === updatedTeam.id ? updatedTeam : t));
             }}
+            onCommitDraftResults={handleCommitLiveDraftResults}
+            onReturnToHub={() => setActiveTab('dashboard')}
+            onOpenDraftBoard={() => setActiveTab('draft')}
             onCompleteOffseason={handleCompleteOffseason}
           />
         )}

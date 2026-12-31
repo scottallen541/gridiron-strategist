@@ -70,7 +70,13 @@ export const Navigation: React.FC<NavigationProps> = ({
           },
         ]
       : []),
-    { id: 'offseason', label: 'Off-Season', icon: <Calendar className="w-3.5 h-3.5" />, badge: '6-STG', badgeTone: 'blue' },
+    {
+      id: 'offseason',
+      label: 'Off-Season',
+      icon: <Calendar className="w-3.5 h-3.5" />,
+      badge: seasonPhase === 'offseason' ? 'LIVE' : 'LOCKED',
+      badgeTone: seasonPhase === 'offseason' ? 'green' : 'blue',
+    },
   ];
 
   return (

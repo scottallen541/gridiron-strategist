@@ -14,6 +14,9 @@ import {
 } from '../data/maddenPlaybooks';
 import { PersonnelPackage, TempoStrategy } from '../types/strategy';
 import { TeamLogo, TeamWatermark } from './TeamLogo';
+import { LiveDraftEventView, CompletedDraftRookieEntry } from './LiveDraftEventView';
+import { LiveDraftSlot } from '../engine/liveDraftEngine';
+import { SeasonPhase } from '../engine/seasonRecapEngine';
 import confetti from 'canvas-confetti';
 import { 
   Calendar, 
@@ -32,7 +35,8 @@ import {
   Award,
   AlertCircle,
   FileSignature,
-  Plus
+  Plus,
+  Lock
 } from 'lucide-react';
 
 export type OffseasonStage = 
@@ -50,7 +54,23 @@ interface OffseasonHubViewProps {
   allPicks: DraftPick[];
   draftProspects: DraftProspect[];
   currentSeasonYear: number;
+  activeDraftYear: number;
+  seasonPhase: SeasonPhase;
+  currentWeek: number;
+  initialStage?: OffseasonStage;
+  favoriteProspectIds: string[];
+  onToggleFavoriteProspect: (prospectId: string) => void;
+  championTeamId?: string;
+  runnerUpTeamId?: string;
   onUpdateUserTeam: (updatedTeam: Team) => void;
+  onCommitDraftResults?: (payload: {
+    userRookies: CompletedDraftRookieEntry[];
+    aiTeamRookies: Record<string, Player[]>;
+    draftedProspectIds: string[];
+    completedSlots: LiveDraftSlot[];
+  }) => void;
+  onReturnToHub?: () => void;
+  onOpenDraftBoard?: () => void;
   onCompleteOffseason: (
     nextYearTeam: Team,
     updatedStaff: TeamCoachingStaff,
@@ -69,10 +89,27 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
   allPicks,
   draftProspects,
   currentSeasonYear,
-  onUpdateUserTeam,
+  activeDraftYear,
+  seasonPhase,
+  currentWeek,
+  initialStage,
+  favoriteProspectIds,
+  onToggleFavoriteProspect,
+  championTeamId,
+  runnerUpTeamId,
+  onUpdateUserTeam: _onUpdateUserTeam,
+  onCommitDraftResults,
+  onReturnToHub,
+  onOpenDraftBoard,
   onCompleteOffseason,
 }) => {
-  const [currentStage, setCurrentStage] = useState<OffseasonStage>('resign');
+  const [currentStage, setCurrentStage] = useState<OffseasonStage>(initialStage || 'resign');
+
+  React.useEffect(() => {
+    if (initialStage) {
+      setCurrentStage(initialStage);
+    }
+  }, [initialStage]);
 
   // Roster & Cap state
   const [roster, setRoster] = useState<Player[]>(userTeam.roster);
@@ -113,13 +150,9 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
     return fa.position === faPositionFilter;
   });
 
-  // Draft room state
-  const [draftedPlayers, setDraftedPlayers] = useState<Player[]>([]);
-  const [prospectsPool, setProspectsPool] = useState<DraftProspect[]>(draftProspects);
-  React.useEffect(() => {
-    setProspectsPool(draftProspects);
-  }, [draftProspects]);
-  const userPicks = allPicks.filter(p => p.currentTeamId === userTeam.id && p.year === currentSeasonYear);
+  // Live NFL Draft Event completion state (preserved when navigating between stages)
+  const [draftCompleted, setDraftCompleted] = useState<boolean>(false);
+  const [completedUserDraftClass, setCompletedUserDraftClass] = useState<CompletedDraftRookieEntry[]>([]);
 
   // STAGE 1: Re-signing players with expiring contracts (<= 1 year)
   const expiringPlayers = roster.filter(p => p.contract.yearsRemaining <= 1);
@@ -203,58 +236,21 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
     alert(`OFFICIAL SIGNING: ${fa.name} (${fa.position}, ${fa.overall} OVR) has signed with the ${userTeam.name}!`);
   };
 
-  // STAGE 3: Draft prospect
-  const handleDraftProspect = (prospect: DraftProspect) => {
-    const heightMatch = prospect.height?.match(/(\d+)'(\d+)/);
-    const heightInches = heightMatch ? parseInt(heightMatch[1], 10) * 12 + parseInt(heightMatch[2], 10) : 73;
-    const rookiePlayer: Player = {
-      id: prospect.id,
-      name: prospect.name,
-      position: prospect.position,
-      age: prospect.age,
-      heightInches,
-      weightLbs: prospect.weight || 215,
-      overall: prospect.overall,
-      potential: prospect.potential,
-      depthChartOrder: 2,
-      morale: 95,
-      stamina: 95,
-      injuryStatus: 'Healthy',
-      schemeFit: 'Scheme Fit',
-      college: prospect.college,
-      contract: {
-        salaryPerYear: 3.5,
-        yearsRemaining: 4,
-        guaranteed: 7.0,
-        totalValue: 14.0,
-      },
-      attributes: prospect.attributes,
-      stats: {
-        gamesPlayed: 0,
-        passYards: 0,
-        passTDs: 0,
-        interceptionsThrown: 0,
-        rushAttempts: 0,
-        rushYards: 0,
-        rushTDs: 0,
-        receptions: 0,
-        targets: 0,
-        recYards: 0,
-        recTDs: 0,
-        tackles: 0,
-        sacks: 0,
-        interceptions: 0,
-        forcedFumbles: 0,
-        fgMade: 0,
-        fgAtt: 0,
-      },
-    };
+  // STAGE 3: Live NFL Draft Event handlers
+  const handleUserDraftedRookie = (rookie: Player, _slot: LiveDraftSlot) => {
+    setRoster(prev => (prev.some(p => p.id === rookie.id) ? prev : [rookie, ...prev]));
+    setAvailableCap(prev => Math.max(0, Math.round((prev - rookie.contract.salaryPerYear) * 10) / 10));
+  };
 
-    setRoster(prev => [rookiePlayer, ...prev]);
-    setDraftedPlayers(prev => [rookiePlayer, ...prev]);
-    setProspectsPool(prev => prev.filter(p => p.id !== prospect.id));
-    confetti({ particleCount: 90, spread: 80 });
-    alert(`DRAFT PICK SUBMITTED: The ${userTeam.name} select ${prospect.name} (${prospect.position}, ${prospect.college})!`);
+  const handleLiveDraftCompleted = (payload: {
+    userRookies: CompletedDraftRookieEntry[];
+    aiTeamRookies: Record<string, Player[]>;
+    draftedProspectIds: string[];
+    completedSlots: LiveDraftSlot[];
+  }) => {
+    setDraftCompleted(true);
+    setCompletedUserDraftClass(payload.userRookies);
+    onCommitDraftResults?.(payload);
   };
 
   // STAGE 4: Cut player
@@ -313,11 +309,71 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
   const stages: { id: OffseasonStage; label: string; icon: React.ReactNode; num: string }[] = [
     { id: 'resign', label: '1. Re-Signings', icon: <FileSignature className="w-4 h-4" />, num: '01' },
     { id: 'freeAgency', label: '2. Free Agency', icon: <DollarSign className="w-4 h-4" />, num: '02' },
-    { id: 'draft', label: '3. Rookie Draft', icon: <GraduationCap className="w-4 h-4" />, num: '03' },
+    { id: 'draft', label: `3. ${activeDraftYear} NFL Draft`, icon: <GraduationCap className="w-4 h-4" />, num: '03' },
     { id: 'cutdown', label: '4. Cutdowns (53)', icon: <Scissors className="w-4 h-4" />, num: '04' },
     { id: 'staff', label: '5. Staff Round-out', icon: <Briefcase className="w-4 h-4" />, num: '05' },
     { id: 'strategy', label: '6. Install Playbook', icon: <BookOpen className="w-4 h-4" />, num: '06' },
   ];
+
+  // Lock Off-Season Hub & Live Draft until the regular season, playoffs, and season recap are complete
+  if (seasonPhase !== 'offseason') {
+    return (
+      <div className="max-w-3xl mx-auto py-8 space-y-5">
+        <div className="draft-panel reg-corners p-8 relative overflow-hidden space-y-5">
+          <TeamWatermark team={userTeam} opacity={0.055} className="absolute -right-8 -top-8 w-64 h-64" />
+          <div className="relative z-10 space-y-4">
+            <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#C81E35] text-[#FAFBF9] font-tech text-[10px] font-bold uppercase tracking-widest rounded-[2px]">
+              <Lock className="w-3.5 h-3.5" />
+              <span>OFF-SEASON &amp; {activeDraftYear} NFL DRAFT LOCKED</span>
+            </div>
+
+            <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#14171A] leading-none">
+              COMPLETE THE {currentSeasonYear} SEASON FIRST
+            </h2>
+
+            <p className="text-xs sm:text-sm text-[#4E565E] leading-relaxed">
+              {seasonPhase === 'regular'
+                ? `You are currently in Week ${currentWeek} of 18 of the ${currentSeasonYear} NFL Regular Season. Free Agency, Re-Signings, and the Live 7-Round ${activeDraftYear} NFL Draft Event unlock once the season, playoffs, and Season End Recap are completed.`
+                : `The ${currentSeasonYear} Postseason / Season End Recap is currently underway. Finish the playoffs and claim your Season End Recap development awards to unlock the Off-Season & Live ${activeDraftYear} NFL Draft.`}
+            </p>
+
+            <div className="bg-[#F2F4F0] border border-[#1C2127] rounded-[2px] p-4 text-xs text-[#14171A] space-y-1.5">
+              <div className="font-heading font-bold uppercase tracking-wider text-[#1D4ED8]">
+                What you can do right now before Draft Day:
+              </div>
+              <ul className="list-disc pl-5 space-y-1 text-[#4E565E]">
+                <li>Visit the <strong>Draft Board</strong> to spend scouting points, edit prospect ratings (±5 max), and <strong>★ Favorite</strong> your top targets for Draft Day.</li>
+                <li>Use <strong>Advance 4 Weeks</strong> or <strong>Jump to Season End</strong> from your Hub to reach the Playoffs, Season Recap, and Off-Season faster.</li>
+              </ul>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              {onOpenDraftBoard && (
+                <button
+                  type="button"
+                  onClick={onOpenDraftBoard}
+                  className="bg-[#B45309] hover:bg-[#92400E] text-[#FAFBF9] font-heading uppercase tracking-wider font-bold text-xs px-5 py-2.5 rounded-[2px] shadow-[2px_2px_0_#14171A] cursor-pointer flex items-center gap-2"
+                >
+                  <GraduationCap className="w-4 h-4" />
+                  <span>Open Draft Scouting &amp; Favorites Board</span>
+                </button>
+              )}
+              {onReturnToHub && (
+                <button
+                  type="button"
+                  onClick={onReturnToHub}
+                  className="bg-[#14171A] hover:bg-[#2B3138] text-[#FAFBF9] font-heading uppercase tracking-wider font-bold text-xs px-5 py-2.5 rounded-[2px] cursor-pointer flex items-center gap-2"
+                >
+                  <span>Return to Coach Hub</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 pb-16">
@@ -598,74 +654,25 @@ export const OffseasonHubView: React.FC<OffseasonHubViewProps> = ({
         </div>
       )}
 
-      {/* STAGE 3: THE NFL ROOKIE DRAFT */}
+      {/* STAGE 3: LIVE 7-ROUND NFL ROOKIE DRAFT EVENT */}
       {currentStage === 'draft' && (
-        <div className="space-y-4">
-          <div className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-5 shadow-[3px_3px_0_rgba(20,23,26,0.07)] flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-extrabold text-[#14171A] flex items-center gap-2">
-                <GraduationCap className="w-5 h-5 text-[#B45309]" />
-                <span>The NFL Rookie Draft (7 Rounds)</span>
-              </h3>
-              <p className="text-xs text-[#4E565E] mt-0.5">
-                Draft young college talent to inject athletic upside and cost-controlled contracts into your roster.
-              </p>
-            </div>
-            <div className="text-xs font-bold text-[#B45309] bg-[#B45309]/8 border border-[#B45309]/50 px-3 py-1.5 rounded-[2px]">
-              {draftedPlayers.length} Rookies Drafted
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {prospectsPool.slice(0, 15).map(prospect => (
-              <div key={prospect.id} className="bg-[#FAFBF9] border border-[#1C2127] rounded-[2px] p-4 space-y-3 shadow-[3px_3px_0_rgba(20,23,26,0.07)]">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-black text-[#1D4ED8] uppercase">{prospect.position} • {prospect.projectedPickRange}</span>
-                    <h4 className="font-extrabold text-sm text-[#14171A]">{prospect.name}</h4>
-                    <div className="text-[10px] text-[#4E565E]">{prospect.college} • {prospect.height}, {prospect.weight} lbs</div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-sm font-black text-[#B45309] bg-[#B45309]/8 px-2 py-0.5 rounded border border-[#B45309]/50">
-                      {prospect.combine.fortyYardDash}s
-                    </span>
-                    <div className="text-[10px] text-[#737D87] mt-0.5">{prospect.combine.benchPressReps} reps</div>
-                  </div>
-                </div>
-
-                <div className="bg-[#F2F4F0] p-2.5 rounded-[2px] border border-[#C8D0C5] text-xs flex items-center justify-between">
-                  <span className="text-[#4E565E]">Scouted Grade: <strong className="text-[#14171A]">{prospect.scoutedOverallGrade}</strong></span>
-                  <span className="text-[#4E565E]">Potential: <strong className="text-[#B45309]">{prospect.potential} POT</strong></span>
-                </div>
-
-                <button
-                  onClick={() => handleDraftProspect(prospect)}
-                  className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs py-2.5 rounded-[2px] transition-all shadow flex items-center justify-center gap-1.5 hover:scale-[1.02]"
-                >
-                  <Award className="w-4 h-4" />
-                  <span>Draft Prospect</span>
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {/* Stage 3 Navigation */}
-          <div className="flex justify-between items-center pt-3 border-t border-[#1C2127]/35">
-            <button
-              onClick={() => setCurrentStage('freeAgency')}
-              className="bg-[#F2F4F0] hover:bg-[#E7EBE4] text-[#14171A] font-bold text-xs px-4 py-2.5 rounded-[2px] transition-colors cursor-pointer"
-            >
-              ← Back: Free Agency
-            </button>
-            <button
-              onClick={() => setCurrentStage('cutdown')}
-              className="bg-blue-600 hover:bg-blue-500 text-[#FAFBF9] font-extrabold text-xs px-5 py-2.5 rounded-[2px] transition-all shadow flex items-center gap-1.5 cursor-pointer hover:scale-[1.02]"
-            >
-              <span>Next: Roster Cutdowns (53)</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        <LiveDraftEventView
+          draftYear={activeDraftYear}
+          userTeam={{ ...userTeam, roster }}
+          allTeams={allTeams}
+          allPicks={allPicks}
+          baseProspects={draftProspects}
+          favoriteProspectIds={favoriteProspectIds}
+          onToggleFavoriteProspect={onToggleFavoriteProspect}
+          championTeamId={championTeamId}
+          runnerUpTeamId={runnerUpTeamId}
+          isAlreadyCompleted={draftCompleted}
+          existingUserDraftClass={completedUserDraftClass}
+          onUserDraftedRookie={handleUserDraftedRookie}
+          onDraftCompleted={handleLiveDraftCompleted}
+          onProceedToCutdowns={() => setCurrentStage('cutdown')}
+          onBackToFreeAgency={() => setCurrentStage('freeAgency')}
+        />
       )}
 
       {/* STAGE 4: ROSTER CUTDOWNS TO 53 */}
