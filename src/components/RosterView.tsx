@@ -402,10 +402,13 @@ export const RosterView: React.FC<RosterViewProps> = ({
   const handleChangePlayerPosition = (player: Player, newPosition: Position) => {
     if (player.position === newPosition) return;
     const oldPosition = player.position;
+    const oldOverall = player.overall;
     const nextTeam = changePlayerPosition(hydratedTeam, player.id, newPosition);
+    const updatedPlayer = nextTeam.roster.find(p => p.id === player.id);
+    const newOverall = updatedPlayer?.overall ?? oldOverall;
     commitTeamUpdate(nextTeam);
     setStatusNotice(
-      `Position Changed: ${player.name} moved from ${oldPosition} → ${newPosition} (all individual skill ratings & OVR unchanged).`
+      `Position Changed: ${player.name} moved from ${oldPosition} → ${newPosition} (OVR ${oldOverall} → ${newOverall} · all individual skill ratings unchanged).`
     );
   };
 
@@ -1314,7 +1317,7 @@ export const RosterView: React.FC<RosterViewProps> = ({
                         Change Player Position
                       </div>
                       <div className="font-tech text-[10px] text-[#4E565E]">
-                        Reclassify {selectedPlayer.name} to any NFL position — all skill ratings &amp; overall stay 100% unchanged.
+                        Reclassify {selectedPlayer.name} to any NFL position — individual skill ratings stay unchanged while Overall (OVR) recalculates for the new position.
                       </div>
                     </div>
                   </div>
@@ -1326,15 +1329,13 @@ export const RosterView: React.FC<RosterViewProps> = ({
                       className="bg-[#F2F4F0] border-[1.5px] border-[#1C2127] rounded-[2px] px-3 py-1.5 font-tech text-xs font-bold text-[#14171A] focus:outline-none focus:border-[#1D4ED8] cursor-pointer"
                     >
                       {ALL_POSITIONS.map(posOpt => {
-                        const fitRtg = computePositionFitRating(
-                          posOpt,
-                          selectedPlayer.attributes,
-                          selectedPlayer.position,
-                          selectedPlayer.overall
-                        );
+                        const previewOvr =
+                          posOpt === selectedPlayer.position
+                            ? selectedPlayer.overall
+                            : computePositionFitRating(posOpt, selectedPlayer.attributes);
                         return (
                           <option key={posOpt} value={posOpt}>
-                            {posOpt} ({fitRtg} Fit){posOpt === selectedPlayer.position ? ' — Current' : ''}
+                            {posOpt} ({previewOvr} OVR){posOpt === selectedPlayer.position ? ' — Current' : ''}
                           </option>
                         );
                       })}

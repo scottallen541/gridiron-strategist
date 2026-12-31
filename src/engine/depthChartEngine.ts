@@ -50,9 +50,9 @@ export function computePositionFitRating(
   switch (position) {
     case 'QB':
       raw =
-        (a.throwAccuracy ?? 45) * 0.42 +
-        (a.throwPower ?? 45) * 0.28 +
-        awr * 0.18 +
+        (a.throwAccuracy ?? 45) * 0.38 +
+        (a.throwPower ?? 45) * 0.22 +
+        awr * 0.28 +
         spd * 0.06 +
         agi * 0.06;
       break;
@@ -67,13 +67,14 @@ export function computePositionFitRating(
       break;
     case 'FB':
       raw =
-        (a.runBlock ?? 42) * 0.30 +
-        str * 0.20 +
-        (a.passBlock ?? 42) * 0.15 +
-        (a.breakTackle ?? 48) * 0.12 +
+        (a.runBlock ?? 42) * 0.28 +
+        awr * 0.22 +
+        str * 0.16 +
+        (a.passBlock ?? 42) * 0.12 +
         (a.catching ?? 45) * 0.10 +
-        (a.carrying ?? 50) * 0.07 +
-        awr * 0.06;
+        (a.breakTackle ?? 48) * 0.06 +
+        spd * 0.06 +
+        6;
       break;
     case 'WR':
       raw =
@@ -451,7 +452,8 @@ export function moveDepthChartSlot(
 }
 
 /**
- * Changes a player's listed NFL position while keeping ALL skill ratings & attributes 100% identical.
+ * Changes a player's listed NFL position while keeping ALL individual skill ratings/attributes 100% identical
+ * and recalculating their Overall (OVR) cleanly for the new position.
  * Automatically updates depthChartOrder & places the player cleanly onto their new position depth chart.
  */
 export function changePlayerPosition(
@@ -463,9 +465,20 @@ export function changePlayerPosition(
   if (!target || target.position === newPosition) return team;
 
   const oldPosition = target.position;
-  // Ratings (attributes & overall) stay 100% identical!
+  // Individual skill ratings (attributes) stay 100% identical; Overall recalculates for the new position!
+  const newOverall = computePositionFitRating(newPosition, target.attributes);
+  const upsideGap = Math.max(0, target.potential - target.overall);
+  const newPotential = Math.max(newOverall, Math.min(99, newOverall + upsideGap));
+
   const updatedRoster = team.roster.map(p =>
-    p.id === playerId ? { ...p, position: newPosition } : p
+    p.id === playerId
+      ? {
+          ...p,
+          position: newPosition,
+          overall: newOverall,
+          potential: newPotential,
+        }
+      : p
   );
 
   const chart = ensureTeamDepthChart({ ...team, roster: updatedRoster });
@@ -475,16 +488,15 @@ export function changePlayerPosition(
   const defaults = buildDefaultDepthChart(updatedRoster);
   chart[oldPosition] = oldList.length > 0 ? oldList : defaults[oldPosition];
 
-  // Re-insert into new position's depth list sorted by natural status + slot rating
+  // Re-insert into new position's depth list sorted by natural status + new position OVR
   const newList = (chart[newPosition] || []).filter(id => id !== playerId);
-  const playerRating = computePositionFitRating(newPosition, target.attributes, newPosition, target.overall);
   let insertAt = newList.length;
   for (let i = 0; i < newList.length; i++) {
     const existing = updatedRoster.find(p => p.id === newList[i]);
     if (!existing) continue;
     const existingIsNatural = existing.position === newPosition;
     const existingRating = computePositionFitRating(newPosition, existing.attributes, existing.position, existing.overall);
-    if (!existingIsNatural || playerRating > existingRating) {
+    if (!existingIsNatural || newOverall > existingRating) {
       insertAt = i;
       break;
     }
@@ -492,16 +504,29 @@ export function changePlayerPosition(
   newList.splice(insertAt, 0, playerId);
   chart[newPosition] = newList;
 
-  // If oldPosition or newPosition affected FB (e.g., team now has or lost a natural FB), refresh FB if needed
+  // If oldPosition was FB and no natural FB remains, restore backup TE/RB fallback cleanly
   if (oldPosition === 'FB' && chart.FB.length === 0) {
     chart.FB = defaults.FB;
   }
 
   const syncedRoster = syncNaturalDepthOrders(updatedRoster, chart);
 
+  // Recalculate team offense/defense/overall ratings smoothly
+  const offSet = new Set<Position>(['QB', 'RB', 'FB', 'WR', 'TE', 'OT', 'OG', 'C']);
+  const defSet = new Set<Position>(['EDGE', 'DT', 'LB', 'CB', 'FS', 'SS']);
+  const avgTop = (arr: Player[], n: number) => {
+    const top = [...arr].sort((a, b) => b.overall - a.overall).slice(0, n);
+    return top.length ? Math.round(top.reduce((s, x) => s + x.overall, 0) / top.length) : 78;
+  };
+  const offensiveRating = avgTop(syncedRoster.filter(p => offSet.has(p.position)), 11);
+  const defensiveRating = avgTop(syncedRoster.filter(p => defSet.has(p.position)), 11);
+
   return {
     ...team,
     roster: syncedRoster,
     depthChart: chart,
+    offensiveRating,
+    defensiveRating,
+    overallRating: Math.round((offensiveRating + defensiveRating) / 2),
   };
 }
